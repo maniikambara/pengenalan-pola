@@ -1,0 +1,322 @@
+{
+ "mfcc": {
+  "keyboard": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.0559,
+    0.8515,
+    0.1781
+   ]
+  },
+  "mallet": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.1221,
+    0.974,
+    0.5509
+   ]
+  },
+  "guitar": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.0543,
+    0.799,
+    0.1833
+   ]
+  },
+  "flute": {
+   "posisi": [
+    0,
+    130,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.1258,
+    1.1215,
+    0.2084
+   ]
+  },
+  "bass": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    0.8452,
+    0.7381,
+    0.1205
+   ]
+  },
+  "reed": {
+   "posisi": [
+    0,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.4267,
+    1.4414,
+    0.2227
+   ]
+  }
+ },
+ "sc": {
+  "keyboard": {
+   "posisi": [
+    70,
+    130,
+    190
+   ],
+   "iterasi": 5,
+   "varians_segmen": [
+    0.461,
+    0.3423,
+    0.1495
+   ]
+  },
+  "mallet": {
+   "posisi": [
+    70,
+    130,
+    190
+   ],
+   "iterasi": 6,
+   "varians_segmen": [
+    0.3689,
+    0.3195,
+    0.2809
+   ]
+  },
+  "guitar": {
+   "posisi": [
+    70,
+    130,
+    190
+   ],
+   "iterasi": 5,
+   "varians_segmen": [
+    0.5368,
+    0.3468,
+    0.2128
+   ]
+  },
+  "flute": {
+   "posisi": [
+    0,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    0.5255,
+    0.545,
+    0.1318
+   ]
+  },
+  "bass": {
+   "posisi": [
+    0,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    0.4788,
+    0.432,
+    0.1149
+   ]
+  },
+  "reed": {
+   "posisi": [
+    0,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    0.555,
+    0.565,
+    0.1623
+   ]
+  }
+ },
+ "gabungan": {
+  "keyboard": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 4,
+   "varians_segmen": [
+    0.9747,
+    0.7996,
+    0.1877
+   ]
+  },
+  "mallet": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.1506,
+    1.0218,
+    0.6051
+   ]
+  },
+  "guitar": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.0008,
+    0.7952,
+    0.2383
+   ]
+  },
+  "flute": {
+   "posisi": [
+    0,
+    130,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.0112,
+    1.0119,
+    0.1943
+   ]
+  },
+  "bass": {
+   "posisi": [
+    71,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    0.8064,
+    0.7164,
+    0.1345
+   ]
+  },
+  "reed": {
+   "posisi": [
+    0,
+    131,
+    191
+   ],
+   "iterasi": 3,
+   "varians_segmen": [
+    1.2727,
+    1.2735,
+    0.2211
+   ]
+  }
+ },
+ "optimal": {
+  "keyboard": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    0.9756,
+    0.9131,
+    0.3393
+   ]
+  },
+  "mallet": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    1.3198,
+    1.1233,
+    0.7006
+   ]
+  },
+  "guitar": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    1.1927,
+    0.9775,
+    0.387
+   ]
+  },
+  "flute": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    0.7329,
+    0.8108,
+    0.3521
+   ]
+  },
+  "bass": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    0.8189,
+    0.8523,
+    0.2631
+   ]
+  },
+  "reed": {
+   "posisi": [
+    0,
+    95,
+    191
+   ],
+   "iterasi": 0,
+   "varians_segmen": [
+    0.8313,
+    0.9975,
+    0.3737
+   ]
+  }
+ }
+}

@@ -1,0 +1,90 @@
+{
+ "keyboard": {
+  "acoustic": [
+   334,
+   8508
+  ],
+  "electronic": [
+   333,
+   42645
+  ],
+  "synthetic": [
+   333,
+   3838
+  ]
+ },
+ "mallet": {
+  "acoustic": [
+   334,
+   27722
+  ],
+  "electronic": [
+   333,
+   5581
+  ],
+  "synthetic": [
+   333,
+   1763
+  ]
+ },
+ "guitar": {
+  "acoustic": [
+   334,
+   13343
+  ],
+  "electronic": [
+   333,
+   16805
+  ],
+  "synthetic": [
+   333,
+   5275
+  ]
+ },
+ "flute": {
+  "acoustic": [
+   483,
+   6572
+  ],
+  "electronic": [
+   35,
+   35
+  ],
+  "synthetic": [
+   482,
+   2816
+  ]
+ },
+ "bass": {
+  "acoustic": [
+   200,
+   200
+  ],
+  "electronic": [
+   400,
+   8387
+  ],
+  "synthetic": [
+   400,
+   60368
+  ]
+ },
+ "reed": {
+  "acoustic": [
+   462,
+   14262
+  ],
+  "electronic": [
+   76,
+   76
+  ],
+  "synthetic": [
+   462,
+   528
+  ]
+ },
+ "brass": 13830,
+ "organ": 36577,
+ "string": 20594,
+ "synth_lead": 5501
+}

@@ -1,0 +1,134 @@
+[
+ {
+  "no": 1,
+  "skenario": "Input berkas audio valid",
+  "lulus": true,
+  "keterangan": "diterima, prediksi bass"
+ },
+ {
+  "no": 2,
+  "skenario": "Format tidak didukung",
+  "lulus": true,
+  "keterangan": "Format berkas tidak didukung. Gunakan berkas .wav."
+ },
+ {
+  "no": 3,
+  "skenario": "Durasi di luar toleransi",
+  "lulus": true,
+  "keterangan": "3,0 s: Durasi 3,00 detik di luar rentang 3,5 sampai 4,5 detik.; 5,0 s: Durasi 5,00 detik di luar rentang 3,5 sampai 4,5 detik."
+ },
+ {
+  "no": 4,
+  "skenario": "Pemilihan konfigurasi fitur",
+  "lulus": true,
+  "keterangan": "mfcc: bass; sc: bass; gabungan: bass"
+ },
+ {
+  "no": 5,
+  "skenario": "Ekstraksi fitur audio bersih",
+  "lulus": true,
+  "keterangan": "18 sampel (6 kelas x 3 sumber): 30x251, 7x251, 37x251 tanpa NaN"
+ },
+ {
+  "no": 6,
+  "skenario": "Pembangunan basis kasus",
+  "lulus": true,
+  "keterangan": "18 templat; segmen mfcc (4800, 3, 60, 30), sc (4800, 3, 60, 7), gabungan (4800, 3, 60, 37)"
+ },
+ {
+  "no": 7,
+  "skenario": "Pra seleksi kasus pembanding",
+  "lulus": true,
+  "keterangan": "48 kasus, per kelas [8, 8, 8, 8, 8, 8]"
+ },
+ {
+  "no": 8,
+  "skenario": "Retrieve terhadap kasus pembanding",
+  "lulus": true,
+  "keterangan": "48 skor DTW (0.312 sampai 0.816), 48 skor konvolusi (0.707 sampai 0.982)"
+ },
+ {
+  "no": 9,
+  "skenario": "Revise satu teknik (DTW)",
+  "lulus": true,
+  "keterangan": "keputusan tidak berubah saat skor konvolusi diacak"
+ },
+ {
+  "no": 10,
+  "skenario": "Revise highest pick",
+  "lulus": true,
+  "keterangan": "skor tertinggi dari 96 skor = 0.982, hasil bass"
+ },
+ {
+  "no": 11,
+  "skenario": "Revise overall pick",
+  "lulus": true,
+  "keterangan": "contoh subbab 3.3.5: keyboard 0.800; satu teknik di bawah threshold: keyboard 0.900"
+ },
+ {
+  "no": 12,
+  "skenario": "Skor di bawah threshold (data penolakan)",
+  "lulus": false,
+  "keterangan": "6 dari 100 berkas brass, organ, string, dan synth lead ditandai Tidak Diketahui"
+ },
+ {
+  "no": 13,
+  "skenario": "Retain kasus baru berlabel",
+  "lulus": true,
+  "keterangan": "retain_3d8f668a9c21 dan retain_a03b56dc99bc tersimpan (0.095 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
+ },
+ {
+  "no": 14,
+  "skenario": "Retain kasus Tidak Diketahui",
+  "lulus": true,
+  "keterangan": "ditolak, kasus tidak disimpan"
+ },
+ {
+  "no": 15,
+  "skenario": "Hak akses retain dan evaluasi",
+  "lulus": true,
+  "keterangan": "peran Pengguna tidak dapat retain maupun membuka Evaluasi Kinerja"
+ },
+ {
+  "no": 16,
+  "skenario": "Retain saat evaluasi kinerja",
+  "lulus": true,
+  "keterangan": "retain nonaktif, jumlah kasus tetap"
+ },
+ {
+  "no": 17,
+  "skenario": "Permintaan hasil evaluasi kinerja",
+  "lulus": true,
+  "keterangan": "akurasi, presisi, recall, rata-rata makro, matriks 7x7, ukuran penolakan, akurasi per sumber tersedia"
+ },
+ {
+  "no": 18,
+  "skenario": "Peninjauan riwayat pengujian",
+  "lulus": true,
+  "keterangan": "4 entri: berkas, konfigurasi, prediksi, skor, status, waktu"
+ },
+ {
+  "no": 19,
+  "skenario": "Input berkas stereo",
+  "lulus": true,
+  "keterangan": "Berkas harus monofonik, berkas ini memiliki 2 kanal."
+ },
+ {
+  "no": 20,
+  "skenario": "Input berkas rusak",
+  "lulus": true,
+  "keterangan": "terpotong: Berkas rusak: data audio terpotong atau kosong.; header rusak: Berkas rusak: header RIFF/WAVE tidak ditemukan."
+ },
+ {
+  "no": 21,
+  "skenario": "Input laju sampel 44.100 Hz",
+  "lulus": true,
+  "keterangan": "dikonversi ke 16.000 Hz (64000 sampel), MFCC 30 x 251"
+ },
+ {
+  "no": 22,
+  "skenario": "Batas toleransi durasi",
+  "lulus": true,
+  "keterangan": "3,49 s ditolak, 3,5 s diterima, 4,5 s diterima, 4,51 s ditolak"
+ }
+]
