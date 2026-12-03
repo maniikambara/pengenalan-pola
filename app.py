@@ -62,7 +62,7 @@ BERKAS_CONTOH_KANDIDAT = [
 
 SKENARIO_OPSI = [
     "Skenario 1 Teknik Retrieval (DTW, Konvolusi, Gabungan)",
-    "Skenario 2 Metode Revise (Highest Pick, Overall Pick, Rata-rata)",
+    "Skenario 2 Metode Revise (Highest Pick, Overall Pick)",
     "Skenario 3 Nilai N (12, 24, 48, 96)",
     "Skenario 4 Konfigurasi Fitur (MFCC, Spectral Contrast, Gabungan)",
     "Pengaturan Kustom",
@@ -82,7 +82,6 @@ def konf_pendek(k):
         "mfcc": "MFCC",
         "sc": "Spectral Contrast",
         "gabungan": "Gabungan",
-        "optimal": "Optimal",
     }.get(k, k)
 
 
@@ -113,13 +112,22 @@ def muat_retrieve(path, waktu_ubah):
     return {k: z[k] for k in z.files}
 
 
-def bawaan(konf):
-    """Pengaturan terpilih dari data validasi: konfigurasi optimal atau pengaturan Bab IV laporan."""
+def bawaan():
+    """Teknik, metode revise, threshold, dan N terpilih pada data validasi (hasil_skenario.json)."""
     h = hasil_skenario()
     if h:
-        t = h["optimal"]["terpilih"] if konf == "optimal" and h.get("optimal") else h["terpilih"]
+        t = h["terpilih"]
         return t["teknik"], t["metode"], t["theta"], t["N"]
-    return "gabungan", "overall", 0.70, 48
+    return "gabungan", "overall", C.THETA_BAWAAN, C.N_BAWAAN
+
+
+def konf_bawaan(daftar):
+    """Konfigurasi fitur terpilih pada data validasi bila tersedia, selain itu gabungan."""
+    h = hasil_skenario()
+    pilihan = h["terpilih"].get("konfigurasi") if h else None
+    if pilihan in daftar:
+        return pilihan
+    return "gabungan" if "gabungan" in daftar else daftar[0]
 
 
 # Berkas contoh dicari di data/contoh (ikut di repositori dan deploy) lalu di data/audio.
@@ -1155,8 +1163,8 @@ def score_bar_html(label, val_pct, color=None, threshold=None, hero=False):
 
 def inisialisasi_pengaturan(daftar_konf):
     if "konf_aktif" not in st.session_state or st.session_state["konf_aktif"] not in daftar_konf:
-        konf_awal = "optimal" if "optimal" in daftar_konf else "gabungan"
-        t_b, m_b, th_b, n_b = bawaan(konf_awal)
+        konf_awal = konf_bawaan(daftar_konf)
+        t_b, m_b, th_b, n_b = bawaan()
         st.session_state["konf_aktif"] = konf_awal
         st.session_state["teknik_aktif"] = t_b
         st.session_state["metode_aktif"] = m_b
@@ -1288,7 +1296,7 @@ def render_klasifikasi(S: Sistem, peran: str):
                     key="radio_konf_klasifikasi",
                 )
                 if konf_baru != st.session_state["konf_aktif"]:
-                    t_b, m_b, th_b, n_b = bawaan(konf_baru)
+                    t_b, m_b, th_b, n_b = bawaan()
                     st.session_state["konf_aktif"] = konf_baru
                     st.session_state["teknik_aktif"] = t_b
                     st.session_state["metode_aktif"] = m_b
@@ -1552,41 +1560,38 @@ def render_klasifikasi(S: Sistem, peran: str):
 
 
 def muat_data_skenario_contoh(sk_idx, jenis):
+    """Hasil tersimpan notebook 04 (hasil_skenario.json) untuk ditampilkan sebelum evaluasi dijalankan."""
     h = hasil_skenario()
     if not h:
         return None
+    t = h["terpilih"]
     sumber_validasi = "Data tersimpan (hasil_skenario.json, data validasi)"
     if sk_idx == 3:
         s4 = h.get("skenario4", {})
-        utama = s4.get("gabungan", {})
-        if jenis == "validasi" and "validasi" in utama:
-            utama = utama["validasi"]
         perbandingan = []
-        for k in ["mfcc", "sc", "gabungan"]:
-            if k in s4:
-                d = s4[k]["validasi"] if (jenis == "validasi" and "validasi" in s4[k]) else s4[k]
-                perbandingan.append((konf_pendek(k), d))
-        if h.get("optimal"):
-            opt_d = h["optimal"].get(jenis, {})
-            if opt_d:
-                perbandingan.append(("Optimal", opt_d))
+        for k in s4:
+            d = s4[k]["validasi"] if (jenis == "validasi" and "validasi" in s4[k]) else s4[k]
+            perbandingan.append((konf_pendek(k), d))
+        utama = dict(perbandingan).get(konf_pendek(t.get("konfigurasi", "gabungan")), {})
         return {"utama": utama, "perbandingan": perbandingan,
                 "sumber": f"Data tersimpan (hasil_skenario.json, data {jenis})"}
     if sk_idx == 0:
         s1 = h.get("skenario1", {})
-        perbandingan = [(NAMA_TEKNIK[t], s1[t]) for t in ["dtw", "konvolusi", "gabungan"] if t in s1]
-        utama = s1.get("gabungan", next(iter(s1.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
+        perbandingan = [(NAMA_TEKNIK[x], s1[x]) for x in NAMA_TEKNIK if x in s1]
+        return {"utama": s1.get(t["teknik"], {}), "perbandingan": perbandingan,
+                "sumber": sumber_validasi + ", tanpa threshold"}
     if sk_idx == 1:
         s2 = h.get("skenario2", {})
-        perbandingan = [(k, v) for k, v in s2.items()]
-        utama = s2.get("overall_0.80", next(iter(s2.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
+        perbandingan = []
+        for k, v in s2.items():
+            met, th = k.rsplit("_", 1)
+            perbandingan.append((f"{NAMA_METODE.get(met, met)}, θ = {th.replace('.', ',')}", v))
+        return {"utama": s2.get(f"{t['metode']}_{t['theta']:.2f}", {}), "perbandingan": perbandingan,
+                "sumber": sumber_validasi}
     if sk_idx == 2:
         s3 = h.get("skenario3", {})
         perbandingan = [(f"N = {k}", v) for k, v in s3.items()]
-        utama = s3.get("24", next(iter(s3.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
+        return {"utama": s3.get(str(t["N"]), {}), "perbandingan": perbandingan, "sumber": sumber_validasi}
     return None
 
 
@@ -1616,7 +1621,7 @@ def jalankan_evaluasi_skenario(S: Sistem, folder: Path, sk_idx: int, jenis: str,
                 if tek == "gabungan":
                     utama = mm
         elif sk_idx == 1:
-            for met in ["highest", "overall", "rata"]:
+            for met in NAMA_METODE:
                 mm = eval_satu(konf_utama, "gabungan", met, theta_u, n_u)
                 perbandingan.append((NAMA_METODE[met], mm))
                 if met == metode_u:
@@ -1724,8 +1729,8 @@ def render_evaluasi(S: Sistem, peran: str):
             )
 
         sk_idx = SKENARIO_OPSI.index(skenario_pilih)
-        konf_def = "optimal" if "optimal" in konf_ada else "gabungan"
-        t_b, m_b, th_b, n_b = bawaan("gabungan" if sk_idx < 4 else konf_def)
+        konf_def = konf_bawaan(konf_ada)
+        t_b, m_b, th_b, n_b = bawaan()
 
         if sk_idx == 4:
             p1, p2, p3, p4, p5 = st.columns([1.2, 1.1, 0.7, 1.3, 0.7], gap="small")
@@ -1738,12 +1743,12 @@ def render_evaluasi(S: Sistem, peran: str):
             konf_e = "gabungan"
             teknik_e = t_b if sk_idx not in (0, 1) else "gabungan"   # metode revise hanya berlaku untuk gabungan
             metode_e = m_b
-            theta_e = float(th_b)
+            theta_e = -1.0 if sk_idx == 0 else float(th_b)   # Skenario 1 membandingkan teknik tanpa threshold
             N_e = int(n_b)
 
             varian_map = {
                 0: ["DTW saja", "Konvolusi saja", "DTW + Konvolusi"],
-                1: ["Highest Pick", "Overall Pick", "Rata-rata"],
+                1: list(NAMA_METODE.values()),
                 2: ["12", "24", "48", "96"],
                 3: [konf_pendek(k) for k in konf_ada],
             }
@@ -1752,7 +1757,7 @@ def render_evaluasi(S: Sistem, peran: str):
                 NAMA_METODE[metode_e],
                 str(N_e),
                 NAMA_KONF[konf_e],
-                angka(theta_e, 2),
+                angka(theta_e, 2) if theta_e >= 0 else "Tanpa threshold",
             ]
             label_kolom = ["Teknik retrieval", "Metode revise", "Nilai N", "Konfigurasi fitur", "Threshold"]
             boxes = []
@@ -1957,7 +1962,7 @@ def render_evaluasi(S: Sistem, peran: str):
         else:
             default_labels = {
                 0: ["DTW saja", "Konvolusi saja", "DTW + Konvolusi"],
-                1: ["Highest Pick", "Overall Pick", "Rata-rata"],
+                1: list(NAMA_METODE.values()),
                 2: ["N = 12", "N = 24", "N = 48", "N = 96"],
                 3: [konf_pendek(k) for k in konf_ada],
                 4: [konf_pendek(k) for k in konf_ada],

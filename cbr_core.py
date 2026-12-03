@@ -4,14 +4,25 @@ Modul ini adalah satu-satunya sumber logika. Notebook 01 sampai 04 dan aplikasi 
 (app.py) hanya memanggil fungsi di sini.
 
 Sesuai NF8, proses inti ditulis sendiri: FFT radix-2, filter mel, DCT, MFCC, Spectral Contrast,
-DTW, DBA dan templat kelas, konvolusi (korelasi silang ternormalisasi), reuse, revise, dan retain.
+DTW, templat kelas, konvolusi (korelasi silang ternormalisasi), reuse, revise, dan retain.
 numpy hanya dipakai sebagai struktur larik dan operasi aritmetika dasar per elemen.
+
+Pengaturan yang dipakai (dipilih pada data validasi, berlaku untuk ketiga konfigurasi fitur):
+  - Fitur: 10 koefisien MFCC orde rendah dan/atau 7 nilai Spectral Contrast per frame.
+  - Pra seleksi: vektor ringkas diperkaya (rata-rata, simpangan baku, lima fase nada, delta),
+    distandarkan dengan statistik basis kasus lalu dinormalkan ke panjang satu.
+  - Segmen: tiga segmen 60 frame pada posisi tetap 0, 95, dan 191 (awal, tengah, akhir nada),
+    dipotong langsung dari urutan fitur tanpa penyelarasan.
+  - Pembanding: 8 kasus per kelas (N = 48).
+  - Skor DTW dinormalisasi per dimensi: 1 / (1 + D(n, m) / ((n + m) * sqrt(C))).
+  - Overall pick: rata-rata skor kelas DTW dan konvolusi, lalu threshold pada skor akhir.
+    Konvolusi digeser penuh sepanjang kueri.
 
 Susunan modul:
   1. Konfigurasi dan jalur data
   2. Preprocessing dan validasi audio (subbab 3.1.4, F1)
   3. Ekstraksi fitur MFCC dan Spectral Contrast (F2)
-  4. DTW dan DBA (persamaan 7 dan 8)
+  4. DTW (persamaan 7 dan 8)
   5. Templat kelas dan penyusunan kasus (F3)
   6. Retrieve, reuse, dan revise (F4 sampai F6)
   7. Basis data SQLite (ERD, tujuh entitas)
@@ -216,7 +227,7 @@ N_FFT = 1024
 HOP = 256
 PAD = N_FFT // 2
 N_MEL = 128
-N_MFCC = 30
+N_MFCC = 10                          # koefisien MFCC orde rendah (orde tinggi lebih banyak membawa nada)
 BATAS_SC = [0, 100, 200, 400, 800, 1600, 3200, 8000]   # tujuh sub-pita
 ALPHA = 0.02
 EPS = 1e-10
@@ -329,10 +340,10 @@ _DCT = matriks_dct()
 
 
 def mfcc(daya):
-    """MFCC 30 x 251 dari spektrum daya 251 x 513."""
+    """MFCC 10 x 251 dari spektrum daya 251 x 513."""
     energi_mel = (daya[:, None, :] * _MEL[None, :, :]).sum(-1)       # 251 x 128
     log_mel = np.log(energi_mel + EPS)
-    koef = (log_mel[:, None, :] * _DCT[None, :, :]).sum(-1)           # 251 x 30
+    koef = (log_mel[:, None, :] * _DCT[None, :, :]).sum(-1)           # 251 x 10
     return koef.T
 
 
@@ -383,7 +394,7 @@ def spectral_contrast(mag):
 
 
 def ekstrak(x):
-    """Mengembalikan dict fitur mentah {'mfcc': 30x251, 'sc': 7x251}."""
+    """Mengembalikan dict fitur mentah {'mfcc': 10x251, 'sc': 7x251}."""
     mag, daya = spektrum(x)
     return {"mfcc": mfcc(daya), "sc": spectral_contrast(mag)}
 
@@ -400,9 +411,9 @@ def _ekstrak_satu(path):
 
 
 def ekstrak_semua(nama, n_proses=None):
-    """Ekstraksi fitur mentah semua berkas secara paralel. -> (S,30,251), (S,7,251)."""
+    """Ekstraksi fitur mentah semua berkas secara paralel. -> (S,10,251), (S,7,251)."""
     paths = [str(AUDIO / f"{n}.wav") for n in nama]
-    n_proses = n_proses or max(1, (os.cpu_count() or 2) - 1)
+    n_proses = n_proses or jumlah_proses(15)
     with ProcessPoolExecutor(n_proses) as ex:
         hasil = list(ex.map(_ekstrak_satu, paths, chunksize=16))
     return np.stack([h[0] for h in hasil]), np.stack([h[1] for h in hasil])
@@ -414,7 +425,7 @@ def statistik_normalisasi(mfcc_, sc_):
     Penjumlahan float32 bergantung pada urutan memori. Agar hasilnya sama, baik fitur baru diekstrak
     maupun dimuat dari fitur_mentah.npz, data selalu disusun seperti keluaran ekstraksi langsung:
     MFCC berurutan per frame (mfcc() mengembalikan transpos, (S, T, C)) dan Spectral Contrast
-    berurutan per koefisien ((S, C, T)). Statistik ini identik dengan yang dipakai pada Bab IV.
+    berurutan per koefisien ((S, C, T)).
     """
     stat = {}
     for nama, X, per_frame in [("mfcc", mfcc_, True), ("sc", sc_, False)]:
@@ -433,7 +444,7 @@ def normalisasi(X, stat_satu):
 
 
 # ---------------------------------------------------------------------------
-# 4. DTW dan DTW Barycenter Averaging (subbab 2.4, 3.3.4, 3.3.5)
+# 4. DTW (subbab 2.4, 3.3.5)
 # ---------------------------------------------------------------------------
 def jarak_lokal(A, B):
     """Jarak Euclides antar-frame. A: (P, n, C), B: (P, m, C) -> (P, n, m)."""
@@ -459,256 +470,84 @@ def akumulasi(d):
     return D
 
 
-def jalur(D):
-    """Penelusuran balik jalur warping optimal untuk setiap pasangan.
-
-    Mengembalikan list berisi larik (L, 2) pasangan indeks (i, j) berbasis nol.
-    """
-    P, n1, m1 = D.shape
-    n, m = n1 - 1, m1 - 1
-    i = np.full(P, n); j = np.full(P, m)
-    langkah = [np.stack([i - 1, j - 1], 1)]
-    aktif = (i > 1) | (j > 1)
-    p = np.arange(P)
-    while aktif.any():
-        diag = D[p, i - 1, j - 1]
-        atas = D[p, i - 1, j]
-        kiri = D[p, i, j - 1]
-        pilih_ = np.argmin(np.stack([diag, atas, kiri], 1), 1)
-        pilih_ = np.where(i == 1, 2, np.where(j == 1, 1, pilih_))
-        di = np.where(pilih_ == 2, 0, 1)
-        dj = np.where(pilih_ == 1, 0, 1)
-        i = np.where(aktif, i - di, i)
-        j = np.where(aktif, j - dj, j)
-        langkah.append(np.where(aktif[:, None], np.stack([i - 1, j - 1], 1), -1))
-        aktif = (i > 1) | (j > 1)
-    tumpuk = np.stack(langkah[::-1], 1)          # (P, L, 2)
-    return [t[t[:, 0] >= 0] for t in tumpuk]
+def dtw(A, B):
+    """Biaya DTW D(n, m) untuk P pasangan urutan."""
+    return akumulasi(jarak_lokal(A, B))[:, -1, -1].astype(np.float64)
 
 
-def dtw(A, B, dengan_jalur=False):
-    """Biaya DTW D(n, m) untuk P pasangan, opsional beserta jalurnya."""
-    D = akumulasi(jarak_lokal(A, B))
-    biaya = D[:, -1, -1].astype(np.float64)
-    return (biaya, jalur(D)) if dengan_jalur else biaya
-
-
-def skor_dtw(biaya, n, m):
-    """Persamaan (8): s = 1 / (1 + D(n, m) / (n + m))."""
-    return 1.0 / (1.0 + biaya / (n + m))
-
-
-def selaraskan(sampel, acuan, ukuran_batch=64):
-    """Menyelaraskan setiap sampel (S, T, C) ke acuan (T', C).
-
-    Mengembalikan biaya per sampel dan jalur per sampel; jalur berisi
-    pasangan (indeks frame sampel, indeks frame acuan).
-    """
-    biaya, semua_jalur = [], []
-    for a in range(0, len(sampel), ukuran_batch):
-        A = sampel[a:a + ukuran_batch]
-        B = np.repeat(acuan[None], len(A), 0)
-        b, j = dtw(A, B, dengan_jalur=True)
-        biaya.append(b); semua_jalur.extend(j)
-    return np.concatenate(biaya), semua_jalur
-
-
-def dba(sampel, seed=SEED, iterasi_maks=10, toleransi=0.01, ukuran_batch=64, log_fn=None):
-    """DTW Barycenter Averaging (Petitjean et al., 2011).
-
-    sampel: (S, T, C). Inisialisasi dengan satu sampel acak (seed tetap),
-    perbarui maksimal 10 iterasi atau berhenti bila perubahan relatif
-    jumlah biaya DTW kurang dari 1%. Panjang barycenter tetap T.
-    """
-    rng = np.random.default_rng(seed)
-    pusat = sampel[rng.integers(len(sampel))].astype(np.float64).copy()
-    T, C = pusat.shape
-    biaya_lama = None
-    for it in range(iterasi_maks):
-        biaya, jalur_semua = selaraskan(sampel, pusat.astype(np.float32), ukuran_batch)
-        jumlah = np.zeros((T, C)); hitung = np.zeros(T)
-        for s, jl in enumerate(jalur_semua):
-            np.add.at(jumlah, jl[:, 1], sampel[s][jl[:, 0]])
-            np.add.at(hitung, jl[:, 1], 1)
-        pusat = jumlah / hitung[:, None]
-        total = float(biaya.sum())
-        if log_fn:
-            log_fn(f"  DBA iterasi {it + 1}: total biaya {total:.1f}")
-        if biaya_lama is not None and abs(biaya_lama - total) / biaya_lama < toleransi:
-            break
-        biaya_lama = total
-    return pusat.astype(np.float32), it + 1
+def skor_dtw(biaya, n, m, C):
+    """Skor DTW dinormalisasi per dimensi: s = 1 / (1 + D(n, m) / ((n + m) * sqrt(C)))."""
+    return 1.0 / (1.0 + biaya / ((n + m) * np.sqrt(C)))
 
 
 # ---------------------------------------------------------------------------
 # 5. Templat kelas dan penyusunan kasus (F3, subbab 3.3.4)
 # ---------------------------------------------------------------------------
-L = 60          # panjang segmen (frame)
-K = 3           # jumlah segmen per kasus
-KONFIGURASI = {"mfcc": 30, "sc": 7, "gabungan": 37, "optimal": 17}
-KONFIGURASI_LAPORAN = ("mfcc", "sc", "gabungan")      # tiga konfigurasi pada Bab III dan IV laporan
-NAMA_KONFIGURASI = {"mfcc": "MFCC saja", "sc": "Spectral Contrast saja", "gabungan": "Gabungan (37 dimensi)",
-                    "optimal": "Teroptimasi (10 MFCC + SC)"}
-
-# Konfigurasi "optimal" (perbaikan setelah Bab IV, dipilih pada data validasi):
-# - 10 koefisien MFCC orde rendah + 7 nilai Spectral Contrast (17 dimensi). Koefisien MFCC orde
-#   tinggi lebih banyak membawa informasi nada (pitch) daripada warna bunyi.
-# - Tiga segmen pada posisi tetap yang menutup awal, tengah, dan akhir nada, diambil langsung dari
-#   urutan fitur tanpa penyelarasan ke barycenter.
-# - Vektor ringkas diperkaya (rata-rata, simpangan baku, rata-rata lima fase nada, dan delta),
-#   distandarkan dengan statistik basis kasus lalu dinormalkan ke panjang satu.
-# - Skor DTW memakai jarak per dimensi: 1 / (1 + D(n, m) / ((n + m) * sqrt(C))).
-# - Revise: rata-rata skor DTW dan skor konvolusi (metode "rata"), threshold dikalibrasi pada validasi.
-N_MFCC_OPTIMAL = 10
-POSISI_OPTIMAL = [0, 95, 191]
-FASE = ((0, 10), (10, 40), (40, 100), (100, 190), (190, 251))
-
-
-def optimal(konfigurasi):
-    return konfigurasi == "optimal"
+L = 60                       # panjang segmen (frame)
+K = 3                        # jumlah segmen per kasus
+POSISI = [0, 95, 191]        # awal segmen: awal, tengah, dan akhir nada (191 + 60 = 251 frame)
+FASE = ((0, 10), (10, 40), (40, 100), (100, 190), (190, 251))    # fase nada untuk vektor pra seleksi
+N_BAWAAN = 48                # 8 kasus pembanding per kelas
+THETA_BAWAAN = 0.85          # dipakai bila hasil kalibrasi (hasil_skenario.json) belum ada
+KONFIGURASI = {"mfcc": N_MFCC, "sc": len(BATAS_SC) - 1, "gabungan": N_MFCC + len(BATAS_SC) - 1}
+NAMA_KONFIGURASI = {"mfcc": "MFCC saja (10 koefisien)", "sc": "Spectral Contrast saja",
+                    "gabungan": "Gabungan (10 MFCC + SC)"}
 
 
 def susun_konfigurasi(fitur_norm, konfigurasi):
     """fitur_norm: dict {'mfcc': (C, T), 'sc': (C, T)} -> larik (T, C)."""
     if konfigurasi == "gabungan":
         return np.concatenate([fitur_norm["mfcc"], fitur_norm["sc"]], 0).T
-    if konfigurasi == "optimal":
-        return np.concatenate([fitur_norm["mfcc"][:N_MFCC_OPTIMAL], fitur_norm["sc"]], 0).T
     return fitur_norm[konfigurasi].T
 
 
-def varians_per_frame(sampel, pusat, jalur_semua):
-    """v(t): varians antar sampel pada frame barycenter t, dirata-ratakan antarkoefisien."""
-    T, C = pusat.shape
-    jumlah = np.zeros((T, C)); kuadrat = np.zeros((T, C)); hitung = np.zeros(T)
-    for s, jl in enumerate(jalur_semua):
-        nilai = sampel[s][jl[:, 0]].astype(np.float64)
-        np.add.at(jumlah, jl[:, 1], nilai)
-        np.add.at(kuadrat, jl[:, 1], nilai * nilai)
-        np.add.at(hitung, jl[:, 1], 1)
-    rata = jumlah / hitung[:, None]
-    var = kuadrat / hitung[:, None] - rata * rata
-    return np.maximum(var, 0).mean(1)
-
-
-def pilih_segmen(v, panjang=L, jumlah=K):
-    """Tiga jendela 60 frame tidak tumpang-tindih dengan rata-rata varians terkecil."""
-    kumulatif = np.concatenate([[0.0], np.cumsum(v)])
-    rata = (kumulatif[panjang:] - kumulatif[:-panjang]) / panjang      # posisi awal 0..T-L
-    T = len(v)
-
-    def masih_muat(posisi):
-        """Apakah sisa segmen yang belum dipilih masih dapat ditempatkan."""
-        tepi = [-panjang] + sorted(posisi) + [T]
-        ruang = sum(max(0, (tepi[i + 1] - tepi[i] - panjang)) // panjang for i in range(len(tepi) - 1))
-        return ruang >= jumlah - len(posisi)
-
-    terpilih = []
-    sisa = rata.copy()
-    while len(terpilih) < jumlah and np.isfinite(sisa).any():
-        awal = int(sisa.argmin())                # jendela dengan rata-rata varians terkecil berikutnya
-        sisa[awal] = np.inf
-        if all(abs(awal - a) >= panjang for a in terpilih) and masih_muat(terpilih + [awal]):
-            terpilih.append(awal)
-    terpilih.sort()
-    return terpilih, [float(rata[a]) for a in terpilih]
-
-
-def interpolasi(seg, panjang=L):
-    """Menyeragamkan segmen (n, C) menjadi (60, C) dengan interpolasi linear."""
-    n = len(seg)
-    if n == 1:
-        return np.repeat(seg, panjang, 0)
-    posisi = np.linspace(0, n - 1, panjang)
-    kiri = np.minimum(np.floor(posisi).astype(int), n - 2)
-    bobot = (posisi - kiri)[:, None]
-    return seg[kiri] * (1 - bobot) + seg[kiri + 1] * bobot
-
-
-def potong_segmen(urutan, jl, posisi):
-    """Memotong frame urutan yang berpasangan dengan setiap jendela templat.
-
-    jl: jalur (indeks frame urutan, indeks frame barycenter).
-    """
-    hasil = []
-    for awal in posisi:
-        di_jendela = (jl[:, 1] >= awal) & (jl[:, 1] < awal + L)
-        idx = jl[di_jendela, 0]
-        hasil.append(interpolasi(urutan[idx.min(): idx.max() + 1]))
-    return np.stack(hasil).astype(np.float32)          # (3, 60, C)
-
-
-def potong_tetap(urutan, posisi):
-    """Segmen 60 frame pada posisi tetap langsung dari urutan fitur (tanpa penyelarasan). -> (3, 60, C)."""
+def potong_segmen(urutan, posisi=POSISI):
+    """Tiga segmen 60 frame pada posisi tetap, langsung dari urutan fitur (T, C). -> (3, 60, C)."""
     return np.stack([urutan[a:a + L] for a in posisi]).astype(np.float32)
-
-
-def vektor_ringkas(urutan):
-    """Rata-rata dan simpangan baku setiap koefisien pada 251 frame (2C nilai)."""
-    rata = urutan.mean(0)
-    sb = np.sqrt(((urutan - rata) ** 2).mean(0))
-    return np.concatenate([rata, sb]).astype(np.float32)
 
 
 def vektor_kaya_mentah(urutan):
     """Vektor ringkas diperkaya (9C nilai): rata-rata, simpangan baku, rata-rata lima fase nada,
     rata-rata besar delta antarframe, dan rata-rata delta pada 40 frame pertama (attack)."""
-    rata = urutan.mean(0)
-    sb = np.sqrt(((urutan - rata) ** 2).mean(0))
-    delta = urutan[1:] - urutan[:-1]
-    bagian = [rata, sb] + [urutan[a:b].mean(0) for a, b in FASE] + [np.abs(delta).mean(0), delta[:40].mean(0)]
-    return np.concatenate(bagian).astype(np.float64)
+    u = np.asarray(urutan, dtype=np.float64)
+    rata = u.mean(0)
+    sb = np.sqrt(((u - rata) ** 2).mean(0))
+    delta = u[1:] - u[:-1]
+    bagian = [rata, sb] + [u[a:b].mean(0) for a, b in FASE] + [np.abs(delta).mean(0), delta[:40].mean(0)]
+    return np.concatenate(bagian)
 
 
-def vektor_kaya(urutan, stat_vektor):
-    """Vektor diperkaya yang distandarkan dengan statistik basis kasus lalu dinormalkan ke panjang satu,
-    sehingga jarak Euclides pada pra seleksi setara dengan jarak kosinus."""
+def statistik_vektor(mentah):
+    """Rata-rata dan simpangan baku setiap elemen vektor diperkaya pada basis kasus."""
+    rata = mentah.mean(0)
+    return rata, np.sqrt(((mentah - rata) ** 2).mean(0)) + 1e-9
+
+
+def vektor_kasus(urutan, stat_vektor):
+    """Vektor pra seleksi: vektor diperkaya yang distandarkan dengan statistik basis kasus lalu
+    dinormalkan ke panjang satu, sehingga jarak Euclides pada pra seleksi setara dengan jarak kosinus."""
     rata, sb = stat_vektor
     v = (vektor_kaya_mentah(urutan) - rata) / sb
     return (v / np.sqrt((v * v).sum())).astype(np.float32)
 
 
-def vektor_kasus(urutan, konfigurasi, stat_vektor=None):
-    """Vektor pra seleksi sesuai konfigurasi fitur."""
-    return vektor_kaya(urutan, stat_vektor) if optimal(konfigurasi) else vektor_ringkas(urutan)
+def bangun_templat(sampel, posisi=POSISI):
+    """Templat kelas: rata-rata urutan kelas, varians per frame v(t), dan posisi tiga segmen.
 
-
-def bangun_templat(sampel, seed=SEED, log_fn=None):
-    """Satu templat kelas: barycenter DBA, posisi tiga segmen, dan variansnya."""
-    pusat, n_iter = dba(sampel, seed=seed, log_fn=log_fn)
-    _, jalur_semua = selaraskan(sampel, pusat)
-    v = varians_per_frame(sampel, pusat, jalur_semua)
-    posisi, var_seg = pilih_segmen(v)
-    return {"barycenter": pusat, "posisi": posisi, "varians_segmen": var_seg,
-            "v": v.astype(np.float32), "iterasi": n_iter}, jalur_semua
-
-
-def bangun_templat_optimal(sampel):
-    """Templat kelas konfigurasi optimal: rata-rata urutan kelas, varians per frame, dan posisi tetap."""
-    pusat = sampel.astype(np.float64).mean(0)
-    v = sampel.astype(np.float64).var(0).mean(1)
-    var_seg = [float(v[a:a + L].mean()) for a in POSISI_OPTIMAL]
-    return {"barycenter": pusat.astype(np.float32), "posisi": list(POSISI_OPTIMAL), "varians_segmen": var_seg,
-            "v": v.astype(np.float32), "iterasi": 0}
-
-
-def segmen_terhadap_templat(urutan_banyak, templat, konfigurasi=None):
-    """Menyelaraskan banyak urutan (S, T, C) ke barycenter lalu memotong segmennya.
-
-    Pada konfigurasi optimal segmen dipotong langsung pada posisi templat tanpa penyelarasan.
+    sampel: (S, T, C). v(t) adalah varians antarsampel pada frame t, dirata-ratakan antarkoefisien.
     """
-    if optimal(konfigurasi):
-        return np.stack([potong_tetap(u, templat["posisi"]) for u in urutan_banyak])
-    _, jalur_semua = selaraskan(urutan_banyak, templat["barycenter"])
-    return np.stack([potong_segmen(u, jl, templat["posisi"])
-                     for u, jl in zip(urutan_banyak, jalur_semua)])
+    s = sampel.astype(np.float64)
+    pusat = s.mean(0)
+    v = s.var(0).mean(1)
+    return {"pusat": pusat.astype(np.float32), "posisi": list(posisi),
+            "varians_segmen": [float(v[a:a + L].mean()) for a in posisi], "v": v.astype(np.float32)}
 
 
 # ---------------------------------------------------------------------------
 # 6. Retrieve, reuse, dan revise (F4 sampai F6, subbab 3.3.5)
 # ---------------------------------------------------------------------------
 TEKNIK = {"dtw": "DTW saja", "konvolusi": "Konvolusi saja", "gabungan": "DTW + Konvolusi"}
-METODE = {"overall": "Overall Pick", "highest": "Highest Pick", "rata": "Rata-rata DTW + Konvolusi"}
+METODE = {"overall": "Overall Pick", "highest": "Highest Pick"}
 
 
 def praseleksi(vq, basis_vektor, basis_label, N, kecuali=None):
@@ -729,40 +568,21 @@ def praseleksi(vq, basis_vektor, basis_label, N, kecuali=None):
     return np.array(terpilih), jarak
 
 
-def segmen_kueri(kueri, templat_per_kelas, tanpa_penyelarasan=False):
-    """Menyelaraskan kueri (T, C) ke barycenter setiap kelas dan memotong segmennya.
+def skor_dtw_kasus(seg_kueri, seg_kasus):
+    """Skor DTW N kasus: rata-rata skor tiga segmen yang berpasangan (persamaan 8 dan 11).
 
-    Mengembalikan (6, 3, 60, C): segmen kueri pada posisi templat tiap kelas. Bila
-    tanpa_penyelarasan, segmen dipotong langsung pada posisi templat (konfigurasi optimal).
+    seg_kueri: (3, 60, C) segmen kueri. seg_kasus: (N, 3, 60, C).
     """
-    if tanpa_penyelarasan:
-        return np.stack([potong_tetap(kueri, t["posisi"]) for t in templat_per_kelas])
-    pusat = np.stack([t["barycenter"] for t in templat_per_kelas])
-    A = np.repeat(kueri[None], len(pusat), 0)
-    _, jalur_semua = dtw(A, pusat, dengan_jalur=True)
-    return np.stack([potong_segmen(kueri, jl, t["posisi"])
-                     for jl, t in zip(jalur_semua, templat_per_kelas)])
-
-
-def skor_dtw_kasus(seg_kueri_kelas, seg_kasus, per_dimensi=False):
-    """Skor DTW N kasus: rata-rata tiga segmen (persamaan 8 dan 11).
-
-    seg_kueri_kelas: (N, 3, 60, C) segmen kueri pada templat kelas kasus j.
-    seg_kasus: (N, 3, 60, C). per_dimensi: jarak dibagi akar C (konfigurasi optimal).
-    """
-    Nk = len(seg_kasus); C = seg_kasus.shape[-1]
-    A = seg_kueri_kelas.reshape(Nk * K, L, C)
+    Nk, _, _, C = seg_kasus.shape
+    A = np.broadcast_to(seg_kueri[None], seg_kasus.shape).reshape(Nk * K, L, C)
     B = seg_kasus.reshape(Nk * K, L, C)
-    biaya = dtw(A, B)
-    if per_dimensi:
-        biaya = biaya / np.sqrt(C)
-    return skor_dtw(biaya, L, L).reshape(Nk, K).mean(1)
+    return skor_dtw(dtw(A, B), L, L, C).reshape(Nk, K).mean(1)
 
 
 def skor_konvolusi_kasus(kueri, seg_kasus):
     """Skor konvolusi N kasus: korelasi silang ternormalisasi (pers. 9, 10, 11).
 
-    kueri: (T, C) utuh. seg_kasus: (N, 3, 60, C). Segmen digeser u = 0..T-L.
+    kueri: (T, C) utuh. seg_kasus: (N, 3, 60, C). Segmen digeser penuh, u = 0..T-L.
     """
     T, C = kueri.shape
     geser = np.arange(T - L + 1)[:, None] + np.arange(L)[None, :]
@@ -780,32 +600,41 @@ def skor_konvolusi_kasus(kueri, seg_kasus):
     return hasil.mean(1)
 
 
-def retrieve(kueri, vq, basis, templat_per_kelas, N, kecuali=None, optimal=False):
+def retrieve(kueri, vq, basis, N, kecuali=None):
     """Retrieve tahap 1 dan 2. Mengembalikan indeks kasus, label, skor DTW, skor konvolusi."""
     idx, _ = praseleksi(vq, basis["vektor"], basis["label"], N, kecuali)
-    seg_q = segmen_kueri(kueri, templat_per_kelas, tanpa_penyelarasan=optimal)   # (6, 3, 60, C)
+    seg_q = potong_segmen(kueri)                                   # (3, 60, C)
     label = basis["label"][idx]
-    s_dtw = skor_dtw_kasus(seg_q[label], basis["segmen"][idx], per_dimensi=optimal)
+    s_dtw = skor_dtw_kasus(seg_q, basis["segmen"][idx])
     s_konv = skor_konvolusi_kasus(kueri, basis["segmen"][idx])
     return idx, label, s_dtw, s_konv
 
 
-def revise(label, s_dtw, s_konv, teknik="gabungan", metode="overall", theta=0.70):
-    """Reuse dan revise (F5, F6). Mengembalikan (kelas, skor akhir, skor per kelas)."""
+def skor_gabungan(s_dtw, s_konv, teknik="gabungan", metode="overall"):
+    """Penggabungan skor sesuai teknik dan metode revise.
+
+    Overall pick: rata-rata skor DTW dan skor konvolusi. Highest pick: skor yang lebih besar.
+    Berlaku untuk skor kelas (revise) maupun skor per kasus (peringkat DetailRetrieve).
+    """
+    if teknik == "dtw":
+        return s_dtw
+    if teknik == "konvolusi":
+        return s_konv
+    if metode == "highest":
+        return np.maximum(s_dtw, s_konv)
+    return (s_dtw + s_konv) / 2
+
+
+def revise(label, s_dtw, s_konv, teknik="gabungan", metode="overall", theta=THETA_BAWAAN):
+    """Reuse dan revise (F5, F6). Mengembalikan (kelas, skor akhir, skor per kelas).
+
+    Skor kelas setiap teknik = skor kasus tertinggi pada kelas itu. Kelas dengan skor akhir
+    tertinggi dipilih; bila skor akhir tidak melampaui threshold, hasilnya 'Tidak Diketahui'.
+    """
     n = len(KELAS)
     S_dtw = np.array([s_dtw[label == c].max() if (label == c).any() else 0.0 for c in range(n)])
     S_konv = np.array([s_konv[label == c].max() if (label == c).any() else 0.0 for c in range(n)])
-    if teknik == "dtw":
-        skor_kelas = S_dtw
-    elif teknik == "konvolusi":
-        skor_kelas = S_konv
-    elif metode == "highest":
-        skor_kelas = np.maximum(S_dtw, S_konv)       # sama dengan maksimum 2N skor
-    elif metode == "rata":
-        skor_kelas = (S_dtw + S_konv) / 2            # rata-rata kedua teknik tanpa syarat threshold
-    else:
-        sepakat = (S_dtw > theta) & (S_konv > theta)
-        skor_kelas = np.where(sepakat, (S_dtw + S_konv) / 2, np.maximum(S_dtw, S_konv))
+    skor_kelas = skor_gabungan(S_dtw, S_konv, teknik, metode)
     c = int(np.argmax(skor_kelas))
     skor = float(skor_kelas[c])
     kelas = KELAS[c] if skor > theta else TIDAK_DIKETAHUI
@@ -819,7 +648,7 @@ SKEMA = """
 CREATE TABLE IF NOT EXISTS kasus_audio (id_kasus TEXT PRIMARY KEY, nama_berkas TEXT, jenis_kasus TEXT,
     label TEXT, sumber_bunyi TEXT, status_label TEXT, dibuat TEXT);
 CREATE TABLE IF NOT EXISTS templat_kelas (id_templat INTEGER PRIMARY KEY AUTOINCREMENT, kelas TEXT,
-    konfigurasi TEXT, posisi_segmen TEXT, panjang_segmen INTEGER, varians_segmen TEXT, iterasi_dba INTEGER);
+    konfigurasi TEXT, posisi_segmen TEXT, panjang_segmen INTEGER, varians_segmen TEXT);
 CREATE TABLE IF NOT EXISTS fitur_kasus (id_fitur INTEGER PRIMARY KEY AUTOINCREMENT, id_kasus TEXT,
     konfigurasi TEXT, id_templat INTEGER, dimensi INTEGER, berkas_npz TEXT,
     FOREIGN KEY(id_kasus) REFERENCES kasus_audio(id_kasus), FOREIGN KEY(id_templat) REFERENCES templat_kelas(id_templat));
@@ -840,16 +669,7 @@ CREATE TABLE IF NOT EXISTS evaluasi_kinerja (id_evaluasi INTEGER PRIMARY KEY AUT
 
 def skor_peringkat(s_dtw, s_konv, konf):
     """Skor per kasus pembanding sesuai teknik dan metode revise yang dipakai (untuk peringkat DetailRetrieve)."""
-    if konf["teknik"] == "dtw":
-        return s_dtw
-    if konf["teknik"] == "konvolusi":
-        return s_konv
-    if konf["metode"] == "highest":
-        return np.maximum(s_dtw, s_konv)
-    if konf["metode"] == "rata":
-        return (s_dtw + s_konv) / 2
-    sepakat = (s_dtw > konf["theta"]) & (s_konv > konf["theta"])
-    return np.where(sepakat, (s_dtw + s_konv) / 2, np.maximum(s_dtw, s_konv))
+    return skor_gabungan(s_dtw, s_konv, konf["teknik"], konf["metode"])
 
 
 class BasisData:
@@ -933,13 +753,12 @@ class Sistem:
             if not ada_npz(self.model / f"basis_{konf}.npz"):   # konfigurasi yang belum dibangun dilewati
                 continue
             t = np.load(self.model / f"templat_{konf}.npz")
-            self.templat[konf] = [{"barycenter": t["barycenter"][k], "posisi": [int(p) for p in t["posisi"][k]]}
+            self.templat[konf] = [{"pusat": t["pusat"][k], "posisi": [int(p) for p in t["posisi"][k]]}
                                   for k in range(len(KELAS))]
             b = muat_npz(self.model / f"basis_{konf}.npz")
             self.basis[konf] = {"segmen": b["segmen"], "vektor": b["vektor"], "label": b["label"],
                                 "nama": b["nama"], "id": np.array([f"basis_{n}" for n in b["nama"]])}
-            if "vektor_rata" in b.files:
-                self.stat_vektor[konf] = (b["vektor_rata"], b["vektor_sb"])
+            self.stat_vektor[konf] = (b["vektor_rata"], b["vektor_sb"])
         self.folder_retain = self.model / "retain"
         self.db = BasisData(self.model / "cbr.sqlite")
         self.retain_aktif = True
@@ -958,18 +777,18 @@ class Sistem:
         return f["mfcc"].astype(np.float32), f["sc"].astype(np.float32)
 
     # ---------- klasifikasi ----------
-    def klasifikasi_urutan(self, U, konf, teknik="gabungan", metode="overall", theta=0.70, N=48, kecuali=None):
+    def klasifikasi_urutan(self, U, konf, teknik="gabungan", metode="overall", theta=THETA_BAWAAN, N=N_BAWAAN,
+                           kecuali=None):
         if konf not in self.basis:
             raise ValueError(f"Basis kasus konfigurasi '{konf}' belum dibangun. Jalankan notebook 02.")
-        vq = vektor_kasus(U, konf, self.stat_vektor.get(konf))
-        idx, label, s_dtw, s_konv = retrieve(U, vq, self.basis[konf], self.templat[konf], N, kecuali,
-                                             optimal=optimal(konf))
+        vq = vektor_kasus(U, self.stat_vektor[konf])
+        idx, label, s_dtw, s_konv = retrieve(U, vq, self.basis[konf], N, kecuali)
         kelas, skor, per_kelas = revise(label, s_dtw, s_konv, teknik, metode, theta)
         return {"kelas": kelas, "skor": skor, "per_kelas": per_kelas, "idx": idx, "label": label,
                 "s_dtw": s_dtw, "s_konv": s_konv}
 
     def klasifikasi_berkas(self, isi, nama, konf="gabungan", teknik="gabungan", metode="overall",
-                           theta=0.70, N=48, catat=True):
+                           theta=THETA_BAWAAN, N=N_BAWAAN, catat=True):
         t0 = time.perf_counter()
         mfcc_, sc_ = self.fitur_berkas(isi, nama)
         U = self.urutan(mfcc_, sc_, konf)
@@ -989,7 +808,8 @@ class Sistem:
         for berkas in sorted(folder.glob("*.npz")):
             z = np.load(berkas, allow_pickle=False)
             for konf in self.basis:
-                if f"segmen_{konf}" in z.files:          # kasus retain lama tidak memiliki konfigurasi optimal
+                # kasus retain dari versi model lain (dimensi fitur berbeda) dilewati
+                if f"segmen_{konf}" in z.files and z[f"segmen_{konf}"].shape == self.basis[konf]["segmen"].shape[1:]:
                     self._tambah(konf, z[f"segmen_{konf}"], z[f"vektor_{konf}"], int(z["label"]), str(z["id"]),
                                  str(z["nama"]))
 
@@ -1018,8 +838,8 @@ class Sistem:
         isi = {"id": id_kasus, "nama": Path(nama).name, "label": k}
         for konf in self.basis:
             U = self.urutan(mfcc_, sc_, konf)
-            isi[f"segmen_{konf}"] = segmen_terhadap_templat(U[None], self.templat[konf][k], konf)[0]
-            isi[f"vektor_{konf}"] = vektor_kasus(U, konf, self.stat_vektor.get(konf))
+            isi[f"segmen_{konf}"] = potong_segmen(U, self.templat[konf][k]["posisi"])
+            isi[f"vektor_{konf}"] = vektor_kasus(U, self.stat_vektor[konf])
         with self._kunci:
             folder = self.folder_retain; folder.mkdir(exist_ok=True)
             with open(folder / f"{id_kasus}.npz", "xb") as f:          # mode eksklusif: tidak menimpa
@@ -1273,35 +1093,22 @@ def siapkan_data():
 # ---------------------------------------------------------------------------
 # 10b. Pembangunan basis kasus (UC7, notebook 02)
 # ---------------------------------------------------------------------------
-def _tugas_templat(arg):
-    konf, k, sampel = arg
-    t0 = time.time()
-    if optimal(konf):          # posisi tetap, segmen dipotong tanpa penyelarasan
-        tpl = bangun_templat_optimal(sampel)
-        seg = np.stack([potong_tetap(u, tpl["posisi"]) for u in sampel])
-        return konf, k, tpl, seg, time.time() - t0
-    tpl, jalur_semua = bangun_templat(sampel, seed=SEED)
-    seg = np.stack([potong_segmen(u, jl, tpl["posisi"]) for u, jl in zip(sampel, jalur_semua)])
-    return konf, k, tpl, seg, time.time() - t0
-
-
 def bangun_basis_kasus(n_proses=None):
-    """Ekstraksi fitur, normalisasi, 24 templat kelas (6 kelas x 4 konfigurasi), dan basis kasus."""
+    """Ekstraksi fitur, normalisasi, 18 templat kelas (6 kelas x 3 konfigurasi), dan basis kasus."""
     MODEL.mkdir(parents=True, exist_ok=True)
     man = baca_manifest()
     nama = [m["nama"] for m in man]
     fpath = MODEL / "fitur_mentah.npz"
     if fpath.exists():
-        z = np.load(fpath); mfcc_, sc_ = z["mfcc"], z["sc"]
+        z = np.load(fpath); mfcc_, sc_ = z["mfcc"][:, :N_MFCC], z["sc"]
     else:
         t0 = time.time()
-        mfcc_, sc_ = ekstrak_semua(nama)
+        mfcc_, sc_ = ekstrak_semua(nama, n_proses)
         log(f"ekstraksi {len(nama)} berkas: {time.time() - t0:.1f} s")
         np.savez(fpath, mfcc=mfcc_, sc=sc_, nama=np.array(nama))
-    # Penjumlahan float32 (statistik, vektor ringkas) bergantung pada susunan memori. MFCC hasil
-    # ekstraksi langsung tersusun per frame (mfcc() mengembalikan transpos), sedangkan MFCC yang dimuat
-    # dari fitur_mentah.npz tersusun per koefisien. Susunannya disamakan dengan ekstraksi langsung agar
-    # basis kasus identik pada kedua jalur dan identik dengan yang dipakai pada Bab IV.
+    # Penjumlahan float32 (statistik normalisasi) bergantung pada susunan memori. MFCC hasil ekstraksi
+    # langsung tersusun per frame (mfcc() mengembalikan transpos), sedangkan MFCC yang dimuat dari
+    # fitur_mentah.npz tersusun per koefisien. Susunannya disamakan agar kedua jalur menghasilkan model identik.
     mfcc_ = np.ascontiguousarray(mfcc_.transpose(0, 2, 1)).transpose(0, 2, 1)
     sc_ = np.ascontiguousarray(sc_)
     basis = np.array([m["peran"] in ("basis", "basis_validasi") for m in man])
@@ -1310,49 +1117,30 @@ def bangun_basis_kasus(n_proses=None):
              sc_rata=stat["sc"][0], sc_sb=stat["sc"][1])
     norm = {"mfcc": normalisasi(mfcc_, stat["mfcc"]), "sc": normalisasi(sc_, stat["sc"])}
     label = np.array([KELAS.index(m["keluarga"]) if m["keluarga"] in KELAS else -1 for m in man])
-    tugas, urutan_semua = [], {}
-    for konf in KONFIGURASI:
-        U = np.stack([susun_konfigurasi({"mfcc": norm["mfcc"][i], "sc": norm["sc"][i]}, konf)
-                      for i in range(len(man))]).astype(np.float32)
-        urutan_semua[konf] = U
-        for k in range(len(KELAS)):
-            idx = np.where(basis & (label == k))[0]
-            tugas.append((konf, k, U[idx]))
-    log("membangun", len(tugas), "templat kelas")
-    hasil = {}
-    with ProcessPoolExecutor(min(len(tugas), n_proses or jumlah_proses(15))) as ex:
-        for konf, k, tpl, seg, dt in ex.map(_tugas_templat, tugas):
-            hasil[(konf, k)] = (tpl, seg)
-            log(f"templat {konf}/{KELAS[k]}: posisi {tpl['posisi']}, {tpl['iterasi']} iterasi DBA, {dt:.0f} s")
+    idx_basis = np.where(basis)[0]
     ringkas = {}
     for konf in KONFIGURASI:
-        U = urutan_semua[konf]
-        idx_basis = np.where(basis)[0]
-        segmen = np.zeros((len(idx_basis), K, L, U.shape[2]), np.float32)
-        posisi_basis = {i: p for p, i in enumerate(idx_basis)}
-        for k in range(len(KELAS)):
-            idx = np.where(basis & (label == k))[0]
-            for p, i in enumerate(idx):
-                segmen[posisi_basis[i]] = hasil[(konf, k)][1][p]
-        tambahan = {}
-        if optimal(konf):
-            mentah = np.stack([vektor_kaya_mentah(U[i]) for i in idx_basis])
-            stat_v = (mentah.mean(0), np.sqrt(((mentah - mentah.mean(0)) ** 2).mean(0)) + 1e-9)
-            vektor = np.stack([vektor_kaya(U[i], stat_v) for i in idx_basis])
-            tambahan = {"vektor_rata": stat_v[0], "vektor_sb": stat_v[1]}
-        else:
-            vektor = np.stack([vektor_ringkas(U[i]) for i in idx_basis])
-        simpan_npz(MODEL / f"basis_{konf}.npz", segmen=segmen, vektor=vektor, label=label[idx_basis],
-                 nama=np.array([nama[i] for i in idx_basis]),
-                 sumber=np.array([man[i]["sumber"] for i in idx_basis]), **tambahan)
-        tp = [hasil[(konf, k)][0] for k in range(len(KELAS))]
-        np.savez(MODEL / f"templat_{konf}.npz", barycenter=np.stack([t["barycenter"] for t in tp]),
+        t0 = time.time()
+        U = np.stack([susun_konfigurasi({"mfcc": norm["mfcc"][i], "sc": norm["sc"][i]}, konf)
+                      for i in idx_basis]).astype(np.float32)                       # (4800, 251, C)
+        lab = label[idx_basis]
+        tp = [bangun_templat(U[lab == k]) for k in range(len(KELAS))]
+        segmen = np.stack([potong_segmen(u, tp[l]["posisi"]) for u, l in zip(U, lab)])
+        mentah = np.stack([vektor_kaya_mentah(u) for u in U])
+        stat_v = statistik_vektor(mentah)
+        vektor = np.stack([vektor_kasus(u, stat_v) for u in U])
+        simpan_npz(MODEL / f"basis_{konf}.npz", segmen=segmen, vektor=vektor, label=lab,
+                   nama=np.array([nama[i] for i in idx_basis]),
+                   sumber=np.array([man[i]["sumber"] for i in idx_basis]),
+                   vektor_rata=stat_v[0], vektor_sb=stat_v[1])
+        np.savez(MODEL / f"templat_{konf}.npz", pusat=np.stack([t["pusat"] for t in tp]),
                  posisi=np.array([t["posisi"] for t in tp]), varians_segmen=np.array([t["varians_segmen"] for t in tp]),
-                 v=np.stack([t["v"] for t in tp]), iterasi=np.array([t["iterasi"] for t in tp]))
-        ringkas[konf] = {KELAS[k]: {"posisi": tp[k]["posisi"], "iterasi": tp[k]["iterasi"],
+                 v=np.stack([t["v"] for t in tp]))
+        ringkas[konf] = {KELAS[k]: {"posisi": tp[k]["posisi"],
                                     "varians_segmen": [round(x, 4) for x in tp[k]["varians_segmen"]]}
                          for k in range(len(KELAS))}
-        log(f"basis {konf}: {len(idx_basis)} kasus, segmen {segmen.shape}, vektor {vektor.shape}")
+        log(f"basis {konf}: {len(idx_basis)} kasus, segmen {segmen.shape}, vektor {vektor.shape}, "
+            f"{time.time() - t0:.0f} s")
     with open(MODEL / "ringkasan_templat.json", "w") as f:
         json.dump(ringkas, f, indent=1)
     return ringkas
@@ -1377,10 +1165,9 @@ def isi_basisdata():
             t = np.load(MODEL / f"templat_{konf}.npz")
             id_t = {}
             for k in range(len(KELAS)):
-                cur = c.execute("INSERT INTO templat_kelas (kelas, konfigurasi, posisi_segmen, panjang_segmen, varians_segmen, "
-                                "iterasi_dba) VALUES (?,?,?,?,?,?)", (KELAS[k], konf, json.dumps([int(p) for p in t["posisi"][k]]),
-                                                                       L, json.dumps([round(float(v), 4) for v in t["varians_segmen"][k]]),
-                                                                       int(t["iterasi"][k])))
+                cur = c.execute("INSERT INTO templat_kelas (kelas, konfigurasi, posisi_segmen, panjang_segmen, varians_segmen) "
+                                "VALUES (?,?,?,?,?)", (KELAS[k], konf, json.dumps([int(p) for p in t["posisi"][k]]),
+                                                       L, json.dumps([round(float(v), 4) for v in t["varians_segmen"][k]])))
                 id_t[k] = cur.lastrowid
             bk = muat_npz(MODEL / f"basis_{konf}.npz")
             dim = int(bk["segmen"].shape[-1])
@@ -1414,7 +1201,7 @@ def _retrieve_satu(arg):
 
 
 def retrieve_massal(n_proses=None, ulang=False):
-    """Skor retrieve (N = 96) untuk data validasi dan data uji pada keempat konfigurasi fitur.
+    """Skor retrieve (N = 96) untuk data validasi dan data uji pada ketiga konfigurasi fitur.
 
     Skor disimpan agar seluruh skenario (teknik, metode revise, threshold, dan N bersarang)
     dapat dihitung tanpa mengulang retrieve. Retain dinonaktifkan; kasus validasi dikeluarkan
@@ -1462,59 +1249,62 @@ def jalankan_skenario(r, teknik, metode, theta, N):
     return m
 
 
-THETA_KISI = [round(x, 2) for x in np.arange(0.50, 0.96, 0.01)]
+THETA_KISI = [round(x, 2) for x in np.arange(0.50, 0.96, 0.01)]     # kisi kalibrasi threshold
+THETA_TAMPIL = [0.60, 0.70, 0.80, 0.85, 0.90]                        # threshold yang ditabelkan pada Skenario 2
+N_KISI = [12, 24, 48, 96]
 
 
-def evaluasi_optimal():
-    """Konfigurasi optimal (10 MFCC + SC, segmen tetap, DTW per dimensi, revise rata-rata).
+def _ringkas_metrik(m):
+    return {x: m[x] for x in ("akurasi", "akurasi_tujuh", "recall_penolakan", "tingkat_penolakan_keliru")}
 
-    Threshold dipilih pada data validasi dengan kriteria akurasi tujuh kelas seperti laporan,
-    lalu data uji dievaluasi satu kali dengan pengaturan terpilih.
-    """
-    if not (MODEL / "retrieve" / "validasi_optimal.npz").exists():
-        return None
-    N = 48
-    val, uji = muat_retrieve("validasi_optimal"), muat_retrieve("uji_optimal")
-    perbandingan = {f"{t}_{m}": jalankan_skenario(val, t, m, -1.0, N)["akurasi"]
-                    for t, m in [("dtw", "overall"), ("konvolusi", "overall"), ("gabungan", "rata"),
-                                 ("gabungan", "highest"), ("gabungan", "overall")]}
-    kalibrasi = {f"{th:.2f}": jalankan_skenario(val, "gabungan", "rata", th, N) for th in THETA_KISI}
-    theta = float(max(kalibrasi, key=lambda k: (round(kalibrasi[k]["akurasi_tujuh"], 6), -float(k))))
-    pilih_ = dict(konfigurasi="optimal", teknik="gabungan", metode="rata", theta=theta, N=N)
-    return {"terpilih": pilih_, "akurasi_tanpa_threshold_validasi": perbandingan,
-            "kalibrasi": {k: {x: v[x] for x in ("akurasi", "akurasi_tujuh", "recall_penolakan", "tingkat_penolakan_keliru")}
-                          for k, v in kalibrasi.items()},
-            "validasi": jalankan_skenario(val, "gabungan", "rata", theta, N),
-            "uji": jalankan_skenario(uji, "gabungan", "rata", theta, N)}
+
+def kalibrasi_theta(r, teknik, metode, N):
+    """Threshold dengan akurasi tujuh kelas tertinggi pada kisi 0,50 sampai 0,95 (seri: threshold terkecil)."""
+    semua = {f"{th:.2f}": jalankan_skenario(r, teknik, metode, th, N) for th in THETA_KISI}
+    theta = float(max(semua, key=lambda k: (round(semua[k]["akurasi_tujuh"], 6), -float(k))))
+    return theta, semua
 
 
 def skenario():
-    """Skenario 1 sampai 4 (subbab 3.4.2) pada konfigurasi laporan, ditambah evaluasi konfigurasi optimal."""
+    """Skenario 1 sampai 4 (subbab 3.4.2).
+
+    Skenario 1 sampai 3 dan seluruh pemilihan pengaturan memakai data validasi (leave-one-out).
+    Data uji hanya dievaluasi pada Skenario 4 dengan pengaturan terpilih.
+      1. Teknik retrieval (DTW, konvolusi, gabungan) pada N = 48, tanpa threshold.
+      2. Metode revise (overall pick, highest pick) dan threshold, dikalibrasi pada kisi 0,50 sampai 0,95.
+      3. Nilai N (12, 24, 48, 96) dengan teknik, metode, dan threshold terpilih.
+      4. Konfigurasi fitur (MFCC, Spectral Contrast, gabungan) pada data validasi dan data uji.
+    """
     hasil = {}
     val = muat_retrieve("validasi_gabungan")
-    s1 = {t: jalankan_skenario(val, t, "overall", 0.70, 48) for t in ["dtw", "konvolusi", "gabungan"]}
+    s1 = {t: jalankan_skenario(val, t, "overall", -1.0, N_BAWAAN) for t in TEKNIK}
     hasil["skenario1"] = s1
-    s2 = {f"{m}_{th:.2f}": jalankan_skenario(val, "gabungan", m, th, 48) for m in ["highest", "overall"] for th in [0.60, 0.70, 0.80]}
-    hasil["skenario2"] = s2
-    terbaik_teknik = max(s1, key=lambda t: s1[t]["akurasi"])
-    if terbaik_teknik == "gabungan":
-        kunci = max(s2, key=lambda k: s2[k]["akurasi_tujuh"])
-        metode, theta = kunci.split("_")[0], float(kunci.split("_")[1])
-    else:
-        metode = "overall"
-        kandidat = {th: jalankan_skenario(val, terbaik_teknik, metode, th, 48) for th in [0.60, 0.70, 0.80]}
-        hasil["skenario2_teknik_tunggal"] = {f"{th:.2f}": v for th, v in kandidat.items()}
-        theta = max(kandidat, key=lambda th: kandidat[th]["akurasi_tujuh"])
-    s3 = {str(N): jalankan_skenario(val, terbaik_teknik, metode, theta, N) for N in [12, 24, 48, 96]}
+    teknik = max(s1, key=lambda t: (round(s1[t]["akurasi"], 6), t == "gabungan"))      # seri: gabungan
+
+    daftar_metode = list(METODE) if teknik == "gabungan" else ["overall"]     # metode hanya berlaku untuk gabungan
+    kalibrasi, theta_metode, terbaik = {}, {}, {}
+    for m in daftar_metode:
+        theta_metode[m], semua = kalibrasi_theta(val, teknik, m, N_BAWAAN)
+        kalibrasi[m] = {k: _ringkas_metrik(v) for k, v in semua.items()}
+        terbaik[m] = semua[f"{theta_metode[m]:.2f}"]["akurasi_tujuh"]
+    metode = max(daftar_metode, key=lambda m: round(terbaik[m], 6))
+    theta = theta_metode[metode]
+    hasil["skenario2"] = {f"{m}_{th:.2f}": jalankan_skenario(val, teknik, m, th, N_BAWAAN)
+                          for m in daftar_metode for th in sorted(set(THETA_TAMPIL) | {theta_metode[m]})}
+    hasil["skenario2_theta_terbaik"] = theta_metode
+    hasil["kalibrasi"] = kalibrasi
+
+    s3 = {str(N): jalankan_skenario(val, teknik, metode, theta, N) for N in N_KISI}
     hasil["skenario3"] = s3
     N_terbaik = int(max(s3, key=lambda n: (round(s3[n]["akurasi_tujuh"], 3), -int(n))))
-    hasil["terpilih"] = dict(teknik=terbaik_teknik, metode=metode, theta=theta, N=N_terbaik)
+
     s4 = {}
-    for konf in KONFIGURASI_LAPORAN:
-        s4[konf] = jalankan_skenario(muat_retrieve(f"uji_{konf}"), terbaik_teknik, metode, theta, N_terbaik)
-        s4[konf]["validasi"] = jalankan_skenario(muat_retrieve(f"validasi_{konf}"), terbaik_teknik, metode, theta, N_terbaik)
+    for konf in KONFIGURASI:
+        s4[konf] = jalankan_skenario(muat_retrieve(f"uji_{konf}"), teknik, metode, theta, N_terbaik)
+        s4[konf]["validasi"] = jalankan_skenario(muat_retrieve(f"validasi_{konf}"), teknik, metode, theta, N_terbaik)
     hasil["skenario4"] = s4
-    hasil["optimal"] = evaluasi_optimal()
+    konf_terbaik = max(KONFIGURASI, key=lambda k: (round(s4[k]["validasi"]["akurasi_tujuh"], 6), k == "gabungan"))
+    hasil["terpilih"] = dict(konfigurasi=konf_terbaik, teknik=teknik, metode=metode, theta=theta, N=N_terbaik)
     with open(MODEL / "hasil_skenario.json", "w") as f:
         json.dump(hasil, f, indent=1)
     return hasil
@@ -1539,13 +1329,15 @@ def analisis():
             dalam = np.array([k in KELAS for k in r["keluarga"]])
             baris = {}
             for teknik, metode in [("dtw", "overall"), ("konvolusi", "overall"), ("gabungan", "overall"),
-                                   ("gabungan", "highest"), ("gabungan", "rata")]:
+                                   ("gabungan", "highest")]:
                 pred = prediksi(r, teknik, metode, -1.0, N)
                 baris[f"{teknik}_{metode}"] = float((pred[dalam] == r["keluarga"][dalam]).mean())
-            skor = {"dtw": [], "konvolusi": []}
+            skor = {"dtw": [], "konvolusi": [], "akhir": []}
             for q in range(len(r["nama"])):
-                _, _, pk = revise(r["label"][q][sub], r["s_dtw"][q][sub], r["s_konv"][q][sub], "gabungan", "overall", 0.7)
+                _, _, pk = revise(r["label"][q][sub], r["s_dtw"][q][sub], r["s_konv"][q][sub],
+                                  pilih_["teknik"], pilih_["metode"], -1.0)
                 skor["dtw"].append(pk["dtw"].max()); skor["konvolusi"].append(pk["konvolusi"].max())
+                skor["akhir"].append(pk["kelas"].max())
             sebaran = {}
             for t in skor:
                 s = np.array(skor[t])
@@ -1643,7 +1435,7 @@ def _ditolak(isi, nama):
 
 
 def black_box():
-    """Pengujian black box 1 sampai 22 (Tabel 8) dengan pengaturan terpilih Bab IV."""
+    """Pengujian black box 1 sampai 22 (Tabel 8) dengan pengaturan terpilih pada data validasi."""
     HASIL = []
 
     def catat(no, nama, lulus, keterangan):
@@ -1676,16 +1468,19 @@ def black_box():
             m = next(x for x in man if x["keluarga"] == k and x["sumber"] == s)
             mf, sc_ = S.fitur_berkas(berkas(m), "f.wav")
             U = S.urutan(mf, sc_, "gabungan")
-            ok &= mf.shape == (30, 251) and sc_.shape == (7, 251) and U.shape == (251, 37)
+            ok &= mf.shape == (N_MFCC, 251) and sc_.shape == (7, 251) and U.shape == (251, KONFIGURASI["gabungan"])
             ok &= bool(np.isfinite(mf).all() and np.isfinite(sc_).all()); jumlah += 1
-    catat(5, "Ekstraksi fitur audio bersih", ok, f"{jumlah} sampel (6 kelas x 3 sumber): 30x251, 7x251, 37x251 tanpa NaN")
-    ok = set(KONFIGURASI_LAPORAN) <= set(S.templat) and all(len(S.templat[k]) == 6 for k in S.templat)
+    catat(5, "Ekstraksi fitur audio bersih", ok, f"{jumlah} sampel (6 kelas x 3 sumber): MFCC {N_MFCC}x251, SC 7x251, "
+          f"gabungan 251x{KONFIGURASI['gabungan']} tanpa NaN")
+    ok = set(KONFIGURASI) == set(S.templat) and all(len(S.templat[k]) == 6 for k in S.templat)
     bentuk = {k: S.basis[k]["segmen"].shape for k in S.basis}
-    ok &= all(v[0] == 4800 and v[1:3] == (3, 60) for v in bentuk.values())
+    ok &= all(v[0] == 4800 and v[1:] == (K, L, KONFIGURASI[k]) for k, v in bentuk.items())
+    ok &= all(t["posisi"] == POSISI for k in S.templat for t in S.templat[k])
     catat(6, "Pembangunan basis kasus", ok,
-          f"{6 * len(S.templat)} templat; segmen {', '.join(f'{k} {v}' for k, v in bentuk.items())}")
+          f"{6 * len(S.templat)} templat, posisi segmen {POSISI}; segmen {', '.join(f'{k} {v}' for k, v in bentuk.items())}")
     U = S.urutan(*S.fitur_berkas(berkas(contoh), "p.wav"), "gabungan")
-    idx, _ = praseleksi(vektor_ringkas(U), S.basis["gabungan"]["vektor"], S.basis["gabungan"]["label"], 48)
+    idx, _ = praseleksi(vektor_kasus(U, S.stat_vektor["gabungan"]), S.basis["gabungan"]["vektor"],
+                        S.basis["gabungan"]["label"], 48)
     per = np.bincount(S.basis["gabungan"]["label"][idx], minlength=6)
     catat(7, "Pra seleksi kasus pembanding", len(idx) == 48 and (per == 8).all(), f"{len(idx)} kasus, per kelas {per.tolist()}")
     h = S.klasifikasi_urutan(U, "gabungan", N=48, **par)
@@ -1703,11 +1498,14 @@ def black_box():
     catat(10, "Revise highest pick", kelas == harap and abs(skor - semua.max()) < 1e-12,
           f"skor tertinggi dari 96 skor = {semua.max():.3f}, hasil {kelas}")
     lab = np.array([0, 1]); sd = np.array([0.82, 0.74]); sk = np.array([0.78, 0.85])
-    k1, s1, _ = revise(lab, sd, sk, "gabungan", "overall", 0.70)
+    k1, s1, _ = revise(lab, sd, sk, "gabungan", "overall", 0.70)          # rata-rata 0,800 dan 0,795
     lab2 = np.array([0, 1]); sd2 = np.array([0.65, 0.74]); sk2 = np.array([0.90, 0.85])
-    k2, s2, _ = revise(lab2, sd2, sk2, "gabungan", "overall", 0.70)
-    catat(11, "Revise overall pick", k1 == KELAS[0] and abs(s1 - 0.80) < 1e-9 and k2 == KELAS[0] and abs(s2 - 0.90) < 1e-9,
-          f"contoh subbab 3.3.5: {k1} {s1:.3f}; satu teknik di bawah threshold: {k2} {s2:.3f}")
+    k2, s2, _ = revise(lab2, sd2, sk2, "gabungan", "overall", 0.70)       # rata-rata 0,775 dan 0,795
+    k3, s3, _ = revise(np.array([0]), np.array([0.60]), np.array([0.70]), "gabungan", "overall", 0.70)
+    catat(11, "Revise overall pick", k1 == KELAS[0] and abs(s1 - 0.80) < 1e-9 and k2 == KELAS[1]
+          and abs(s2 - 0.795) < 1e-9 and k3 == TIDAK_DIKETAHUI and abs(s3 - 0.65) < 1e-9,
+          f"skor akhir = rata-rata DTW dan konvolusi: {k1} {s1:.3f}; {k2} {s2:.3f}; "
+          f"rata-rata 0,650 tidak melampaui threshold: {k3}")
     tolak = [m for m in man if m["peran"] == "penolakan_uji"]
     hasil12 = [S.klasifikasi_berkas(berkas(m), "t.wav", N=pilihan["N"], catat=False, **par)["kelas"] for m in tolak]
     td = sum(k == TIDAK_DIKETAHUI for k in hasil12)
@@ -1718,7 +1516,8 @@ def black_box():
     id1, dt = S.retain(mf, sc_, contoh["keluarga"], "r.wav")
     id2, _ = S.retain(mf, sc_, contoh["keluarga"], "r.wav")
     U = S.urutan(mf, sc_, "gabungan")
-    idx, _ = praseleksi(vektor_ringkas(U), S.basis["gabungan"]["vektor"], S.basis["gabungan"]["label"], 48)
+    idx, _ = praseleksi(vektor_kasus(U, S.stat_vektor["gabungan"]), S.basis["gabungan"]["vektor"],
+                        S.basis["gabungan"]["label"], 48)
     terpilih = id1 in set(S.basis["gabungan"]["id"][idx])
     catat(13, "Retain kasus baru berlabel", id1 != id2 and S.jumlah_kasus() == awal + 2 and terpilih,
           f"{id1} dan {id2} tersimpan ({dt:.3f} s), kasus {awal} -> {S.jumlah_kasus()}, terpilih pada pra seleksi: {terpilih}")
@@ -1757,7 +1556,7 @@ def black_box():
     catat(20, "Input berkas rusak", e is not None and e2 is not None, f"terpotong: {e}; header rusak: {e2}")
     y = praproses(_buat_wav(_nada(4.0, 44100), 44100), "s44.wav")
     f = ekstrak(y)
-    catat(21, "Input laju sampel 44.100 Hz", len(y) == 64000 and f["mfcc"].shape == (30, 251),
+    catat(21, "Input laju sampel 44.100 Hz", len(y) == 64000 and f["mfcc"].shape == (N_MFCC, 251),
           f"dikonversi ke 16.000 Hz ({len(y)} sampel), MFCC {f['mfcc'].shape[0]} x {f['mfcc'].shape[1]}")
     status = {d: _ditolak(_buat_wav(_nada(d)), "d.wav") is None for d in [3.49, 3.50, 4.50, 4.51]}
     catat(22, "Batas toleransi durasi", status == {3.49: False, 3.50: True, 4.50: True, 4.51: False},
@@ -1820,9 +1619,11 @@ def grafik(tampilkan=False):
         h = json.load(f)
     with open(MODEL / "hasil_nonfungsional.json") as f:
         nf = json.load(f)
-    pilih_ = h["terpilih"]; o = h.get("optimal")
+    pilih_ = h["terpilih"]
     THETA = f"{pilih_['theta']:.2f}".replace(".", ",")
     KOMA = matplotlib.ticker.FuncFormatter(lambda v, _: f"{v:.2f}".replace(".", ","))
+    label_k = {"mfcc": "MFCC saja\n(10 koefisien)", "sc": "Spectral Contrast\nsaja", "gabungan": "Gabungan\n(10 MFCC + SC)"}
+    konf = list(KONFIGURASI)
     berkas = []
 
     def simpan(fig, nama):
@@ -1832,8 +1633,8 @@ def grafik(tampilkan=False):
             plt.show()
         plt.close(fig)
 
-    # Varians per frame v(t) templat gabungan (Gambar 16)
-    t = np.load(MODEL / "templat_gabungan.npz")
+    # Varians per frame v(t) templat gabungan dan posisi tiga segmen tetap (Gambar 16)
+    t = np.load(MODEL / f"templat_{pilih_['konfigurasi']}.npz")
     fig, axs = plt.subplots(2, 3, figsize=(10, 5.2), sharex=True)
     waktu = np.arange(251) * HOP / SR
     for k, ax in enumerate(axs.flat):
@@ -1845,25 +1646,30 @@ def grafik(tampilkan=False):
             ax.set_ylabel("v(t)")
         if k >= 3:
             ax.set_xlabel("Waktu (detik)")
+    fig.suptitle("Varians per frame templat kelas dan tiga segmen tetap (frame 0, 95, 191)", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_varians.png")
 
     # Sebaran skor maksimum per kueri pada data uji (Gambar 19)
     sub = subset_n(pilih_["N"])
-    z = muat_retrieve("uji_gabungan")
+    z = muat_retrieve(f"uji_{pilih_['konfigurasi']}")
     dalam = np.array([k in KELAS for k in z["keluarga"]])
-    skor = {"dtw": [], "konvolusi": []}
+    skor = {"dtw": [], "konvolusi": [], "kelas": []}
     for q in range(len(z["nama"])):
-        _, _, pk = revise(z["label"][q][sub], z["s_dtw"][q][sub], z["s_konv"][q][sub], "gabungan", "overall", 0.7)
-        skor["dtw"].append(pk["dtw"].max()); skor["konvolusi"].append(pk["konvolusi"].max())
-    fig, axs = plt.subplots(1, 2, figsize=(10, 3.6))
-    for ax, (nama, judul) in zip(axs, [("dtw", "Skor DTW maksimum"), ("konvolusi", "Skor konvolusi maksimum")]):
+        _, _, pk = revise(z["label"][q][sub], z["s_dtw"][q][sub], z["s_konv"][q][sub], pilih_["teknik"],
+                          pilih_["metode"], -1.0)
+        for x in skor:
+            skor[x].append(pk[x].max())
+    fig, axs = plt.subplots(1, 3, figsize=(12, 3.6))
+    for ax, (nama, judul) in zip(axs, [("dtw", "Skor DTW maksimum"), ("konvolusi", "Skor konvolusi maksimum"),
+                                       ("kelas", "Skor akhir (overall pick)")]):
         s = np.array(skor[nama])
-        bins = np.linspace(min(s.min(), 0.2), 1.0, 33)
-        ax.hist(s[dalam], bins=bins, density=True, alpha=0.6, color="#1f4e79", label="Enam kelas (1.200)")
-        ax.hist(s[~dalam], bins=bins, density=True, alpha=0.6, color="#e76f51", label="Di luar kelas (100)")
-        for th in (0.6, 0.7, 0.8):
-            ax.axvline(th, color="black", ls="--", lw=0.8)
+        bins = np.linspace(min(s.min(), 0.5), 1.0, 33)
+        ax.hist(s[dalam], bins=bins, density=True, alpha=0.6, color="#1f4e79", label=f"Enam kelas ({dalam.sum():,})".replace(",", "."))
+        ax.hist(s[~dalam], bins=bins, density=True, alpha=0.6, color="#e76f51", label=f"Di luar kelas ({(~dalam).sum()})")
+        if nama == "kelas":
+            ax.axvline(pilih_["theta"], color="black", ls="--", lw=0.8)
         ax.set_title(judul); ax.set_xlabel("Skor"); ax.set_ylabel("Kepadatan"); ax.grid(alpha=0.3, lw=0.5)
+        ax.xaxis.set_major_formatter(KOMA)
         ax.legend(fontsize=9, loc="upper left")
     simpan(fig, "grafik_sebaran_skor.png")
 
@@ -1871,82 +1677,93 @@ def grafik(tampilkan=False):
     s1 = h["skenario1"]; teknik = list(s1)
     nama_t = {"dtw": "DTW", "konvolusi": "Konvolusi", "gabungan": "DTW + konvolusi\n(overall pick)"}
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
-    _batang(ax, [nama_t[x] for x in teknik], [[s1[x]["akurasi"] for x in teknik], [s1[x]["akurasi_tanpa_threshold"] for x in teknik]],
-            ["Akurasi (θ = 0,70)", "Akurasi tanpa threshold"])
-    _gaya_persen(matplotlib, ax, "Akurasi", 0.85)
-    ax.set_title("Skenario 1: perbandingan teknik retrieval (validasi, gabungan, N = 48)", fontsize=11, color=_TEKS)
+    _batang(ax, [nama_t[x] for x in teknik], [[s1[x]["akurasi"] for x in teknik], [s1[x]["presisi_makro"] for x in teknik],
+                                              [s1[x]["recall_makro"] for x in teknik]],
+            ["Akurasi", "Presisi makro", "Recall makro"])
+    _gaya_persen(matplotlib, ax, "Nilai", 1.0)
+    ax.set_title("Skenario 1: teknik retrieval (validasi, gabungan, N = 48, tanpa threshold)", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_skenario1.png")
 
-    # Skenario 2
-    s2 = h["skenario2"]; s2t = h.get("skenario2_teknik_tunggal", {})
-    theta = ["0.60", "0.70", "0.80"]
-    seri = [[s2[f"highest_{x}"]["akurasi_tujuh"] for x in theta], [s2[f"overall_{x}"]["akurasi_tujuh"] for x in theta]]
-    nama = ["Gabungan, highest pick", "Gabungan, overall pick"]
-    if s2t:
-        seri.append([s2t[x]["akurasi_tujuh"] for x in theta]); nama.append("Konvolusi saja")
+    # Skenario 2: akurasi tujuh kelas terhadap threshold untuk setiap metode revise
+    kal = h["kalibrasi"]
     fig, ax = plt.subplots(figsize=(7.5, 3.8))
-    _batang(ax, [f"θ = {x.replace('.', ',')}" for x in theta], seri, nama)
-    _gaya_persen(matplotlib, ax, "Akurasi tujuh kelas", 0.65)
-    ax.set_title("Skenario 2: metode revise dan threshold (validasi, N = 48)", fontsize=11, color=_TEKS)
+    for i, m in enumerate(kal):
+        th = [float(k) for k in kal[m]]
+        ax.plot(th, [kal[m][k]["akurasi_tujuh"] for k in kal[m]], color=SERI[i], lw=2, label=METODE[m])
+        tb = h["skenario2_theta_terbaik"][m]
+        ax.plot([tb], [kal[m][f"{tb:.2f}"]["akurasi_tujuh"]], "o", color=SERI[i], ms=7)
+    _gaya_persen(matplotlib, ax, "Akurasi tujuh kelas", 1.0)
+    ax.set_xlabel("Threshold θ"); ax.xaxis.set_major_formatter(KOMA)
+    ax.legend(frameon=False, fontsize=9, loc="lower left")
+    ax.set_title(f"Skenario 2: metode revise dan threshold (validasi, N = 48), terpilih θ = {THETA}",
+                 fontsize=11, color=_TEKS)
     simpan(fig, "grafik_skenario2.png")
+
+    # Kalibrasi threshold metode terpilih (data validasi)
+    km = kal[pilih_["metode"]]; th = [float(k) for k in km]
+    fig, ax = plt.subplots(figsize=(7.5, 3.8))
+    for i, (kunci, nama) in enumerate([("akurasi_tujuh", "Akurasi tujuh kelas"), ("akurasi", "Akurasi enam kelas"),
+                                       ("recall_penolakan", "Recall penolakan"),
+                                       ("tingkat_penolakan_keliru", "Penolakan keliru")]):
+        ax.plot(th, [km[k][kunci] for k in km], color=SERI[i], lw=2, label=nama)
+    ax.axvline(pilih_["theta"], color="#8a8984", ls="--", lw=1)
+    _gaya_persen(matplotlib, ax, "Nilai", 1.0)
+    ax.set_xlabel("Threshold θ"); ax.xaxis.set_major_formatter(KOMA)
+    ax.legend(frameon=False, fontsize=9, loc="center left")
+    ax.set_title(f"Kalibrasi threshold {METODE[pilih_['metode']].lower()} (validasi), terpilih θ = {THETA}",
+                 fontsize=11, color=_TEKS)
+    simpan(fig, "grafik_kalibrasi.png")
 
     # Skenario 3: akurasi dan waktu pada dua panel (bukan dua sumbu y)
     s3 = h["skenario3"]; Ns = [int(n) for n in s3]
-    w = [nf["NF1"][f"gabungan_N{n}"]["rata"] for n in Ns]
+    w = [nf["NF1"][f"{pilih_['konfigurasi']}_N{n}"]["rata"] for n in Ns]
     fig, (a1, a2) = plt.subplots(1, 2, figsize=(9, 3.6))
     a1.plot(Ns, [s3[str(n)]["akurasi_tujuh"] for n in Ns], color=SERI[0], lw=2, marker="o", ms=8, zorder=3)
     for n in Ns:
         a1.annotate(_persen(s3[str(n)]["akurasi_tujuh"]), (n, s3[str(n)]["akurasi_tujuh"]), textcoords="offset points",
                     xytext=(0, 8), ha="center", fontsize=8.5, color=_TEKS2)
-    _gaya_persen(matplotlib, a1, "Akurasi tujuh kelas", 0.6)
-    a1.set_title(f"Akurasi ({pilih_['teknik']}, θ = {THETA})", fontsize=11, color=_TEKS)
+    _gaya_persen(matplotlib, a1, "Akurasi tujuh kelas", 1.0)
+    a1.set_title(f"Akurasi ({TEKNIK[pilih_['teknik']]}, θ = {THETA})", fontsize=11, color=_TEKS)
     a2.plot(Ns, w, color=SERI[0], lw=2, marker="o", ms=8, zorder=3)
     for n, x in zip(Ns, w):
         a2.annotate(f"{x:.3f}".replace(".", ","), (n, x), textcoords="offset points", xytext=(0, 8), ha="center",
                     fontsize=8.5, color=_TEKS2)
     a2.set_ylim(0, max(w) * 1.3); a2.yaxis.set_major_formatter(KOMA); a2.set_ylabel("Detik per berkas")
     a2.grid(axis="y", color=_GRID, lw=0.8)
-    a2.set_title("Waktu klasifikasi (NF1, gabungan)", fontsize=11, color=_TEKS)
+    a2.set_title(f"Waktu klasifikasi (NF1, {pilih_['konfigurasi']})", fontsize=11, color=_TEKS)
     for a in (a1, a2):
         a.set_xticks(Ns); a.set_xlabel("N (kasus pembanding)")
     fig.suptitle("Skenario 3: pengaruh nilai N (validasi)", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_skenario3.png")
 
-    # Skenario 4 dan konfigurasi optimal (data uji)
-    s4 = dict(h["skenario4"]); konf = list(KONFIGURASI_LAPORAN)
-    if o:
-        s4["optimal"] = o["uji"]; konf.append("optimal")
-    label_k = {"mfcc": "MFCC saja", "sc": "Spectral Contrast\nsaja", "gabungan": "Gabungan",
-               "optimal": "Teroptimasi\n(10 MFCC + SC)"}
+    # Skenario 4 (data uji)
+    s4 = h["skenario4"]
     fig, ax = plt.subplots(figsize=(8.5, 3.9))
     _batang(ax, [label_k[k] for k in konf],
             [[s4[k]["akurasi"] for k in konf], [s4[k]["presisi_makro"] for k in konf], [s4[k]["recall_makro"] for k in konf]],
             ["Akurasi", "Presisi makro", "Recall makro"])
     _gaya_persen(matplotlib, ax, "Nilai", 1.0)
-    ax.set_title("Skenario 4 dan konfigurasi teroptimasi (data uji)", fontsize=11, color=_TEKS)
+    ax.set_title(f"Skenario 4: konfigurasi fitur (data uji, θ = {THETA}, N = {pilih_['N']})", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_skenario4.png")
 
-    # Matriks konfusi 7 x 7 untuk gabungan (laporan) dan optimal
+    # Matriks konfusi 7 x 7 konfigurasi terpilih (data uji)
     peta = matplotlib.colors.LinearSegmentedColormap.from_list("biru", ["#f4f8fd", "#2a78d6", "#0d3a73"])
-    for kunci, M_, judul, nama_berkas in [("gabungan", h["skenario4"]["gabungan"]["matriks"], "konfigurasi gabungan (Bab IV)",
-                                           "grafik_matriks_konfusi.png")] + \
-            ([("optimal", o["uji"]["matriks"], "konfigurasi teroptimasi", "grafik_matriks_konfusi_optimal.png")] if o else []):
-        M = np.array(M_); proporsi = M / M.sum(1, keepdims=True)
-        fig, ax = plt.subplots(figsize=(7, 5.6))
-        gbr = ax.imshow(proporsi, cmap=peta, vmin=0, vmax=1)
-        ax.set_xticks(range(7), [k.capitalize() for k in KELAS] + ["Tidak\nDiketahui"], fontsize=9)
-        ax.set_yticks(range(7), [k.capitalize() for k in KELAS] + ["Di Luar\nKelas"], fontsize=9)
-        ax.set_xlabel("Prediksi"); ax.set_ylabel("Aktual")
-        for i in range(7):
-            for j in range(7):
-                ax.text(j, i, M[i, j], ha="center", va="center", fontsize=9,
-                        color="white" if proporsi[i, j] > 0.45 else _TEKS, fontweight="bold" if i == j else "normal")
-        ax.spines[:].set_visible(False)
-        cb = fig.colorbar(gbr, ax=ax, fraction=0.046, pad=0.03)
-        cb.ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v * 100:.0f}%"))
-        cb.set_label("Proporsi per baris aktual")
-        ax.set_title(f"Matriks konfusi 7 × 7 (data uji, {judul})", fontsize=11, color=_TEKS)
-        simpan(fig, nama_berkas)
+    M = np.array(s4[pilih_["konfigurasi"]]["matriks"]); proporsi = M / M.sum(1, keepdims=True)
+    fig, ax = plt.subplots(figsize=(7, 5.6))
+    gbr = ax.imshow(proporsi, cmap=peta, vmin=0, vmax=1)
+    ax.set_xticks(range(7), [k.capitalize() for k in KELAS] + ["Tidak\nDiketahui"], fontsize=9)
+    ax.set_yticks(range(7), [k.capitalize() for k in KELAS] + ["Di Luar\nKelas"], fontsize=9)
+    ax.set_xlabel("Prediksi"); ax.set_ylabel("Aktual")
+    for i in range(7):
+        for j in range(7):
+            ax.text(j, i, M[i, j], ha="center", va="center", fontsize=9,
+                    color="white" if proporsi[i, j] > 0.45 else _TEKS, fontweight="bold" if i == j else "normal")
+    ax.spines[:].set_visible(False)
+    cb = fig.colorbar(gbr, ax=ax, fraction=0.046, pad=0.03)
+    cb.ax.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(lambda v, _: f"{v * 100:.0f}%"))
+    cb.set_label("Proporsi per baris aktual")
+    ax.set_title(f"Matriks konfusi 7 × 7 (data uji, {NAMA_KONFIGURASI[pilih_['konfigurasi']]})", fontsize=11, color=_TEKS)
+    simpan(fig, "grafik_matriks_konfusi.png")
 
     # Akurasi per sumber bunyi
     fig, ax = plt.subplots(figsize=(8.5, 3.9))
@@ -1968,20 +1785,6 @@ def grafik(tampilkan=False):
     ax.legend(frameon=False, fontsize=9, loc="upper left")
     ax.set_title("NF1: rata-rata waktu klasifikasi per berkas (batas 5 detik)", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_nf1_waktu.png")
-
-    # Kalibrasi threshold konfigurasi optimal (data validasi)
-    if o:
-        kal = o["kalibrasi"]; th = [float(k) for k in kal]
-        fig, ax = plt.subplots(figsize=(7.5, 3.8))
-        for i, (kunci, nama) in enumerate([("akurasi_tujuh", "Akurasi tujuh kelas"), ("akurasi", "Akurasi enam kelas"),
-                                           ("recall_penolakan", "Recall penolakan")]):
-            ax.plot(th, [kal[k][kunci] for k in kal], color=SERI[i], lw=2, label=nama)
-        ax.axvline(o["terpilih"]["theta"], color="#8a8984", ls="--", lw=1)
-        _gaya_persen(matplotlib, ax, "Nilai", 1.0)
-        ax.set_xlabel("Threshold θ"); ax.legend(frameon=False, fontsize=9, loc="lower left")
-        ax.set_title(f"Kalibrasi threshold konfigurasi teroptimasi (validasi), terpilih θ = "
-                     f"{o['terpilih']['theta']:.2f}".replace(".", ","), fontsize=11, color=_TEKS)
-        simpan(fig, "grafik_kalibrasi_optimal.png")
     return berkas
 
 

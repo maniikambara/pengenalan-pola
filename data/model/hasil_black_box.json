@@ -21,19 +21,19 @@
   "no": 4,
   "skenario": "Pemilihan konfigurasi fitur",
   "lulus": true,
-  "keterangan": "mfcc: bass; sc: bass; gabungan: bass; optimal: bass"
+  "keterangan": "mfcc: bass; sc: bass; gabungan: bass"
  },
  {
   "no": 5,
   "skenario": "Ekstraksi fitur audio bersih",
   "lulus": true,
-  "keterangan": "18 sampel (6 kelas x 3 sumber): 30x251, 7x251, 37x251 tanpa NaN"
+  "keterangan": "18 sampel (6 kelas x 3 sumber): MFCC 10x251, SC 7x251, gabungan 251x17 tanpa NaN"
  },
  {
   "no": 6,
   "skenario": "Pembangunan basis kasus",
   "lulus": true,
-  "keterangan": "24 templat; segmen mfcc (4800, 3, 60, 30), sc (4800, 3, 60, 7), gabungan (4800, 3, 60, 37), optimal (4800, 3, 60, 17)"
+  "keterangan": "18 templat, posisi segmen [0, 95, 191]; segmen mfcc (4800, 3, 60, 10), sc (4800, 3, 60, 7), gabungan (4800, 3, 60, 17)"
  },
  {
   "no": 7,
@@ -45,7 +45,7 @@
   "no": 8,
   "skenario": "Retrieve terhadap kasus pembanding",
   "lulus": true,
-  "keterangan": "48 skor DTW (0.312 sampai 0.816), 48 skor konvolusi (0.707 sampai 0.982)"
+  "keterangan": "48 skor DTW (0.712 sampai 0.961), 48 skor konvolusi (0.845 sampai 0.996)"
  },
  {
   "no": 9,
@@ -57,25 +57,25 @@
   "no": 10,
   "skenario": "Revise highest pick",
   "lulus": true,
-  "keterangan": "skor tertinggi dari 96 skor = 0.982, hasil bass"
+  "keterangan": "skor tertinggi dari 96 skor = 0.996, hasil bass"
  },
  {
   "no": 11,
   "skenario": "Revise overall pick",
   "lulus": true,
-  "keterangan": "contoh subbab 3.3.5: keyboard 0.800; satu teknik di bawah threshold: keyboard 0.900"
+  "keterangan": "skor akhir = rata-rata DTW dan konvolusi: keyboard 0.800; mallet 0.795; rata-rata 0,650 tidak melampaui threshold: Tidak Diketahui"
  },
  {
   "no": 12,
   "skenario": "Skor di bawah threshold (data penolakan)",
   "lulus": false,
-  "keterangan": "6 dari 100 berkas brass, organ, string, dan synth lead ditandai Tidak Diketahui"
+  "keterangan": "33 dari 100 berkas brass, organ, string, dan synth lead ditandai Tidak Diketahui"
  },
  {
   "no": 13,
   "skenario": "Retain kasus baru berlabel",
   "lulus": true,
-  "keterangan": "retain_53bc3606761d dan retain_436b98facfc4 tersimpan (0.146 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
+  "keterangan": "retain_330cae1fefaf dan retain_4642779457da tersimpan (0.033 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
  },
  {
   "no": 14,
@@ -105,7 +105,7 @@
   "no": 18,
   "skenario": "Peninjauan riwayat pengujian",
   "lulus": true,
-  "keterangan": "5 entri: berkas, konfigurasi, prediksi, skor, status, waktu"
+  "keterangan": "4 entri: berkas, konfigurasi, prediksi, skor, status, waktu"
  },
  {
   "no": 19,
@@ -123,7 +123,7 @@
   "no": 21,
   "skenario": "Input laju sampel 44.100 Hz",
   "lulus": true,
-  "keterangan": "dikonversi ke 16.000 Hz (64000 sampel), MFCC 30 x 251"
+  "keterangan": "dikonversi ke 16.000 Hz (64000 sampel), MFCC 10 x 251"
  },
  {
   "no": 22,
