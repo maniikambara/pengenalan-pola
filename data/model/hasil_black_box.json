@@ -21,7 +21,7 @@
   "no": 4,
   "skenario": "Pemilihan konfigurasi fitur",
   "lulus": true,
-  "keterangan": "mfcc: bass; sc: bass; gabungan: bass"
+  "keterangan": "mfcc: bass; sc: bass; gabungan: bass; optimal: bass"
  },
  {
   "no": 5,
@@ -33,7 +33,7 @@
   "no": 6,
   "skenario": "Pembangunan basis kasus",
   "lulus": true,
-  "keterangan": "18 templat; segmen mfcc (4800, 3, 60, 30), sc (4800, 3, 60, 7), gabungan (4800, 3, 60, 37)"
+  "keterangan": "24 templat; segmen mfcc (4800, 3, 60, 30), sc (4800, 3, 60, 7), gabungan (4800, 3, 60, 37), optimal (4800, 3, 60, 17)"
  },
  {
   "no": 7,
@@ -75,7 +75,7 @@
   "no": 13,
   "skenario": "Retain kasus baru berlabel",
   "lulus": true,
-  "keterangan": "retain_3d8f668a9c21 dan retain_a03b56dc99bc tersimpan (0.095 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
+  "keterangan": "retain_53bc3606761d dan retain_436b98facfc4 tersimpan (0.146 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
  },
  {
   "no": 14,
@@ -105,7 +105,7 @@
   "no": 18,
   "skenario": "Peninjauan riwayat pengujian",
   "lulus": true,
-  "keterangan": "4 entri: berkas, konfigurasi, prediksi, skor, status, waktu"
+  "keterangan": "5 entri: berkas, konfigurasi, prediksi, skor, status, waktu"
  },
  {
   "no": 19,

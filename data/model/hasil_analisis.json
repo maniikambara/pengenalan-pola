@@ -4,7 +4,8 @@
    "dtw_overall": 0.59375,
    "konvolusi_overall": 0.5166666666666667,
    "gabungan_overall": 0.59375,
-   "gabungan_highest": 0.5166666666666667
+   "gabungan_highest": 0.5166666666666667,
+   "gabungan_rata": 0.59375
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -30,14 +31,15 @@
     "auc_penolakan": 0.65109375
    }
   },
-  "waktu_retrieve_N96": 1.4398373079316586
+  "waktu_retrieve_N96": 0.8893667301723702
  },
  "validasi_sc": {
   "akurasi_tanpa_threshold": {
    "dtw_overall": 0.6208333333333333,
    "konvolusi_overall": 0.4479166666666667,
    "gabungan_overall": 0.63125,
-   "gabungan_highest": 0.46041666666666664
+   "gabungan_highest": 0.46041666666666664,
+   "gabungan_rata": 0.63125
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -63,14 +65,15 @@
     "auc_penolakan": 0.6107916666666666
    }
   },
-  "waktu_retrieve_N96": 0.3115114618968901
+  "waktu_retrieve_N96": 0.16829186189653259
  },
  "validasi_gabungan": {
   "akurasi_tanpa_threshold": {
    "dtw_overall": 0.6625,
    "konvolusi_overall": 0.60625,
    "gabungan_overall": 0.6604166666666667,
-   "gabungan_highest": 0.6083333333333333
+   "gabungan_highest": 0.6083333333333333,
+   "gabungan_rata": 0.6604166666666667
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -96,14 +99,49 @@
     "auc_penolakan": 0.7339791666666666
    }
   },
-  "waktu_retrieve_N96": 1.7368553708625079
+  "waktu_retrieve_N96": 0.8808837732755537
+ },
+ "validasi_optimal": {
+  "akurasi_tanpa_threshold": {
+   "dtw_overall": 0.7979166666666667,
+   "konvolusi_overall": 0.7354166666666667,
+   "gabungan_overall": 0.8145833333333333,
+   "gabungan_highest": 0.7354166666666667,
+   "gabungan_rata": 0.8145833333333333
+  },
+  "sebaran_skor_maks": {
+   "dtw": {
+    "dalam_rata": 0.8709243535995483,
+    "dalam_sb": 0.05883660912513733,
+    "luar_rata": 0.8164919018745422,
+    "luar_sb": 0.051550816744565964,
+    "dalam_p10": 0.7971546649932861,
+    "dalam_p90": 0.9486532211303711,
+    "luar_p10": 0.759970486164093,
+    "luar_p90": 0.8999676704406738,
+    "auc_penolakan": 0.7590625
+   },
+   "konvolusi": {
+    "dalam_rata": 0.9577109217643738,
+    "dalam_sb": 0.0309415552765131,
+    "luar_rata": 0.9246891140937805,
+    "luar_sb": 0.032241955399513245,
+    "dalam_p10": 0.9151117205619812,
+    "dalam_p90": 0.990740180015564,
+    "luar_p10": 0.8813058137893677,
+    "luar_p90": 0.9671787023544312,
+    "auc_penolakan": 0.7831666666666667
+   }
+  },
+  "waktu_retrieve_N96": 0.280323093103552
  },
  "uji_mfcc": {
   "akurasi_tanpa_threshold": {
    "dtw_overall": 0.6208333333333333,
    "konvolusi_overall": 0.5558333333333333,
    "gabungan_overall": 0.6283333333333333,
-   "gabungan_highest": 0.555
+   "gabungan_highest": 0.555,
+   "gabungan_rata": 0.6283333333333333
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -129,14 +167,15 @@
     "auc_penolakan": 0.6381333333333333
    }
   },
-  "waktu_retrieve_N96": 1.4626255344617396
+  "waktu_retrieve_N96": 0.9039261834615676
  },
  "uji_sc": {
   "akurasi_tanpa_threshold": {
    "dtw_overall": 0.6466666666666666,
    "konvolusi_overall": 0.48583333333333334,
    "gabungan_overall": 0.6425,
-   "gabungan_highest": 0.49583333333333335
+   "gabungan_highest": 0.49583333333333335,
+   "gabungan_rata": 0.6425
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -162,14 +201,15 @@
     "auc_penolakan": 0.6689916666666667
    }
   },
-  "waktu_retrieve_N96": 0.3193108503084155
+  "waktu_retrieve_N96": 0.16771101400010455
  },
  "uji_gabungan": {
   "akurasi_tanpa_threshold": {
    "dtw_overall": 0.6691666666666667,
    "konvolusi_overall": 0.6016666666666667,
    "gabungan_overall": 0.6591666666666667,
-   "gabungan_highest": 0.6016666666666667
+   "gabungan_highest": 0.6016666666666667,
+   "gabungan_rata": 0.6591666666666667
   },
   "sebaran_skor_maks": {
    "dtw": {
@@ -195,6 +235,40 @@
     "auc_penolakan": 0.7238
    }
   },
-  "waktu_retrieve_N96": 1.766245895461918
+  "waktu_retrieve_N96": 0.9728212933078836
+ },
+ "uji_optimal": {
+  "akurasi_tanpa_threshold": {
+   "dtw_overall": 0.7958333333333333,
+   "konvolusi_overall": 0.745,
+   "gabungan_overall": 0.8,
+   "gabungan_highest": 0.7458333333333333,
+   "gabungan_rata": 0.8
+  },
+  "sebaran_skor_maks": {
+   "dtw": {
+    "dalam_rata": 0.8640970587730408,
+    "dalam_sb": 0.06069258973002434,
+    "luar_rata": 0.8178678154945374,
+    "luar_sb": 0.05640275031328201,
+    "dalam_p10": 0.7872378826141357,
+    "dalam_p90": 0.9430564641952515,
+    "luar_p10": 0.7568208575248718,
+    "luar_p90": 0.9110495448112488,
+    "auc_penolakan": 0.7211416666666667
+   },
+   "konvolusi": {
+    "dalam_rata": 0.953489363193512,
+    "dalam_sb": 0.03269454836845398,
+    "luar_rata": 0.9221628308296204,
+    "luar_sb": 0.03781682625412941,
+    "dalam_p10": 0.9065576791763306,
+    "dalam_p90": 0.9890687465667725,
+    "luar_p10": 0.8741334080696106,
+    "luar_p90": 0.9672222137451172,
+    "auc_penolakan": 0.74765
+   }
+  },
+  "waktu_retrieve_N96": 0.3053863475384927
  }
 }

@@ -3,6 +3,7 @@
 Antarmuka memakai Streamlit dengan tata letak dan gaya visual sesuai prototipe Make.
 Seluruh proses inti dipanggil dari modul cbr_core.
 """
+import hashlib
 import hmac
 import html
 import json
@@ -20,8 +21,20 @@ st.set_page_config(
     initial_sidebar_state="collapsed",
 )
 
-KODE_PENELITI = os.environ.get("CBR_KODE_PENELITI", "peneliti")
-KODE_BAWAAN = "CBR_KODE_PENELITI" not in os.environ
+
+
+def _kode_peneliti():
+    """Kode akses Peneliti dari variabel lingkungan atau st.secrets (Streamlit Community Cloud)."""
+    if os.environ.get("CBR_KODE_PENELITI"):
+        return os.environ["CBR_KODE_PENELITI"], False
+    try:
+        kode = st.secrets.get("CBR_KODE_PENELITI")
+    except Exception:          # tidak ada secrets.toml
+        kode = None
+    return (str(kode), False) if kode else ("peneliti", True)
+
+
+KODE_PENELITI, KODE_BAWAAN = _kode_peneliti()
 NAMA_KONF = C.NAMA_KONFIGURASI
 NAMA_TEKNIK = C.TEKNIK
 NAMA_METODE = C.METODE
@@ -82,20 +95,56 @@ def muat_sistem():
     return Sistem(C.ROOT)
 
 
+@st.cache_data(show_spinner=False)
+def _baca_json(path, waktu_ubah):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def hasil_skenario():
+    """Isi hasil_skenario.json (dibaca ulang hanya bila berkasnya berubah), atau None."""
+    p = C.MODEL / "hasil_skenario.json"
+    return _baca_json(str(p), p.stat().st_mtime) if p.exists() else None
+
+
+@st.cache_data(show_spinner=False, max_entries=16)
+def muat_retrieve(path, waktu_ubah):
+    z = np.load(path)
+    return {k: z[k] for k in z.files}
+
+
 def bawaan(konf):
     """Pengaturan terpilih dari data validasi: konfigurasi optimal atau pengaturan Bab IV laporan."""
-    p = C.MODEL / "hasil_skenario.json"
-    if p.exists():
-        with open(p) as f:
-            h = json.load(f)
+    h = hasil_skenario()
+    if h:
         t = h["optimal"]["terpilih"] if konf == "optimal" and h.get("optimal") else h["terpilih"]
         return t["teknik"], t["metode"], t["theta"], t["N"]
     return "gabungan", "overall", 0.70, 48
 
 
+# Berkas contoh dicari di data/contoh (ikut di repositori dan deploy) lalu di data/audio.
+FOLDER_CONTOH = [C.DATA / "contoh", C.DATA / "audio"]
+
+
+def path_contoh(nama):
+    return next((f / nama for f in FOLDER_CONTOH if (f / nama).exists()), None)
+
+
 def daftar_contoh():
-    folder = C.DATA / "audio"
-    return [nama for nama in BERKAS_CONTOH_KANDIDAT if (folder / nama).exists()]
+    return [nama for nama in BERKAS_CONTOH_KANDIDAT if path_contoh(nama)]
+
+
+def validasi_berkas(kunci, isi, nama):
+    """Praproses sekali per berkas; hasilnya disimpan di sesi agar tidak diulang setiap interaksi."""
+    simpan = st.session_state.get("validasi_berkas")
+    if simpan and simpan[0] == kunci:
+        return simpan[1], simpan[2]
+    try:
+        durasi, galat = len(C.praproses(isi, nama)) / C.SR, None
+    except BerkasTidakValid as e:
+        durasi, galat = None, str(e)
+    st.session_state["validasi_berkas"] = (kunci, durasi, galat)
+    return durasi, galat
 
 
 def svg_icon(name="wave", size=24, stroke=1.7):
@@ -1022,8 +1071,8 @@ def render_sidebar():
             kode = st.text_input("Kode akses Peneliti", type="password", key="kode_peneliti_sidebar")
             if KODE_BAWAAN:
                 st.warning(
-                    "Kode akses masih bawaan. Atur variabel lingkungan CBR_KODE_PENELITI "
-                    "sebelum aplikasi dipakai bersama."
+                    "Kode akses masih bawaan. Atur CBR_KODE_PENELITI (variabel lingkungan atau "
+                    "Secrets di Streamlit Cloud) sebelum aplikasi dipakai bersama."
                 )
             if hmac.compare_digest(kode.encode(), KODE_PENELITI.encode()):
                 peran = "Peneliti"
@@ -1145,37 +1194,39 @@ def render_klasifikasi(S: Sistem, peran: str):
                     key="uploader_wav",
                 )
 
-            c_lbl, c_sel, _c_gap = st.columns([0.9, 1.15, 0.35], vertical_alignment="center")
-            with c_lbl:
-                st.markdown('<div class="sample-label">Gunakan berkas contoh</div>', unsafe_allow_html=True)
-            with c_sel:
-                opsi_contoh = ["Pilih berkas contoh"] + contoh_list
-                contoh_pilih = st.selectbox(
-                    "Pilih berkas contoh",
-                    opsi_contoh,
-                    label_visibility="collapsed",
-                    key="select_contoh",
-                )
+            contoh_pilih = "Pilih berkas contoh"
+            if contoh_list:          # berkas contoh hanya ada bila data/contoh atau data/audio tersedia
+                c_lbl, c_sel, _c_gap = st.columns([0.9, 1.15, 0.35], vertical_alignment="center")
+                with c_lbl:
+                    st.markdown('<div class="sample-label">Gunakan berkas contoh</div>', unsafe_allow_html=True)
+                with c_sel:
+                    opsi_contoh = ["Pilih berkas contoh"] + contoh_list
+                    contoh_pilih = st.selectbox(
+                        "Pilih berkas contoh",
+                        opsi_contoh,
+                        label_visibility="collapsed",
+                        key="select_contoh",
+                    )
 
             if unggah is not None:
                 berkas_bytes = unggah.getvalue()
                 berkas_nama = Path(unggah.name).name
             elif contoh_pilih != "Pilih berkas contoh":
-                p_contoh = C.DATA / "audio" / contoh_pilih
-                if p_contoh.exists():
+                p_contoh = path_contoh(contoh_pilih)
+                if p_contoh is not None:
                     berkas_bytes = p_contoh.read_bytes()
                     berkas_nama = contoh_pilih
 
-            kunci_berkas = None if berkas_bytes is None else f"{len(berkas_bytes)}:{berkas_nama}:{hash(berkas_bytes[:4096])}"
+            kunci_berkas = (None if berkas_bytes is None
+                            else hashlib.sha256(berkas_bytes).hexdigest() + ":" + berkas_nama)
             if st.session_state.get("kunci_berkas") != kunci_berkas:
                 st.session_state["kunci_berkas"] = kunci_berkas
                 st.session_state.pop("hasil", None)
                 st.session_state.pop("tersimpan", None)
 
             if berkas_bytes is not None and berkas_nama is not None:
-                try:
-                    x_cek = C.praproses(berkas_bytes, berkas_nama)
-                    dur = len(x_cek) / C.SR
+                dur, pesan_berkas = validasi_berkas(kunci_berkas, berkas_bytes, berkas_nama)
+                if pesan_berkas is None:
                     berkas_valid = True
                     st.markdown(
                         f"""
@@ -1188,8 +1239,7 @@ def render_klasifikasi(S: Sistem, peran: str):
                         unsafe_allow_html=True,
                     )
                     st.audio(berkas_bytes, format="audio/wav")
-                except BerkasTidakValid as e:
-                    pesan_berkas = str(e)
+                else:
                     st.markdown(
                         f"""
                         <div class="file-chip">
@@ -1307,6 +1357,7 @@ def render_klasifikasi(S: Sistem, peran: str):
                             float(st.session_state["theta_aktif"]),
                             int(st.session_state["n_aktif"]),
                         )
+                    h["kunci_hasil"] = f"{kunci_berkas}:{h.get('id_hasil')}"
                     st.session_state["hasil"] = h
                     st.session_state["nama"] = berkas_nama
                     st.session_state.pop("tersimpan", None)
@@ -1426,7 +1477,7 @@ def render_klasifikasi(S: Sistem, peran: str):
                             KELAS,
                             index=KELAS.index(h["kelas"]) if h["kelas"] in KELAS else 0,
                             format_func=label_kelas,
-                            key="sel_retain_label",
+                            key=f"sel_retain_label_{h.get('kunci_hasil')}",
                         )
                     tersimpan = st.session_state.get("tersimpan")
                     with c_btn_ret:
@@ -1501,11 +1552,10 @@ def render_klasifikasi(S: Sistem, peran: str):
 
 
 def muat_data_skenario_contoh(sk_idx, jenis):
-    p = C.MODEL / "hasil_skenario.json"
-    if not p.exists():
+    h = hasil_skenario()
+    if not h:
         return None
-    with open(p) as f:
-        h = json.load(f)
+    sumber_validasi = "Data tersimpan (hasil_skenario.json, data validasi)"
     if sk_idx == 3:
         s4 = h.get("skenario4", {})
         utama = s4.get("gabungan", {})
@@ -1520,22 +1570,23 @@ def muat_data_skenario_contoh(sk_idx, jenis):
             opt_d = h["optimal"].get(jenis, {})
             if opt_d:
                 perbandingan.append(("Optimal", opt_d))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": "Data tersimpan (hasil_skenario.json)"}
+        return {"utama": utama, "perbandingan": perbandingan,
+                "sumber": f"Data tersimpan (hasil_skenario.json, data {jenis})"}
     if sk_idx == 0:
         s1 = h.get("skenario1", {})
         perbandingan = [(NAMA_TEKNIK[t], s1[t]) for t in ["dtw", "konvolusi", "gabungan"] if t in s1]
         utama = s1.get("gabungan", next(iter(s1.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": "Data tersimpan (hasil_skenario.json)"}
+        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
     if sk_idx == 1:
         s2 = h.get("skenario2", {})
         perbandingan = [(k, v) for k, v in s2.items()]
         utama = s2.get("overall_0.80", next(iter(s2.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": "Data tersimpan (hasil_skenario.json)"}
+        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
     if sk_idx == 2:
         s3 = h.get("skenario3", {})
         perbandingan = [(f"N = {k}", v) for k, v in s3.items()]
         utama = s3.get("24", next(iter(s3.values()), {}))
-        return {"utama": utama, "perbandingan": perbandingan, "sumber": "Data tersimpan (hasil_skenario.json)"}
+        return {"utama": utama, "perbandingan": perbandingan, "sumber": sumber_validasi}
     return None
 
 
@@ -1551,8 +1602,8 @@ def jalankan_evaluasi_skenario(S: Sistem, folder: Path, sk_idx: int, jenis: str,
         n_u = params["N"]
 
         def eval_satu(konf, tek, met, th, n):
-            z = np.load(folder / f"{jenis}_{konf}.npz")
-            r = {k: z[k] for k in z.files}
+            p = folder / f"{jenis}_{konf}.npz"
+            r = muat_retrieve(str(p), p.stat().st_mtime)
             pred = C.prediksi(r, tek, met, float(th), int(n))
             m = C.metrik(list(r["keluarga"]), list(pred), list(r["sumber"]))
             m["waktu_retrieve_rata"] = float(r["waktu"].mean()) if "waktu" in r else 0.0
@@ -1685,7 +1736,7 @@ def render_evaluasi(S: Sistem, peran: str):
             theta_e = p5.number_input("Threshold", 0.0, 1.0, float(th_b), 0.01, format="%.2f", key="ev_th")
         else:
             konf_e = "gabungan"
-            teknik_e = t_b if sk_idx != 0 else "gabungan"
+            teknik_e = t_b if sk_idx not in (0, 1) else "gabungan"   # metode revise hanya berlaku untuk gabungan
             metode_e = m_b
             theta_e = float(th_b)
             N_e = int(n_b)
@@ -1748,6 +1799,7 @@ def render_evaluasi(S: Sistem, peran: str):
                     st.session_state.pop("hasil_eval", None)
                     st.rerun()
 
+    kunci_eval = (sk_idx, jenis, konf_e, teknik_e, metode_e, float(theta_e), int(N_e))
     if jalan:
         with st.spinner("Menghitung metrik evaluasi skenario..."):
             res = jalankan_evaluasi_skenario(
@@ -1758,9 +1810,12 @@ def render_evaluasi(S: Sistem, peran: str):
                 konf_ada,
                 {"konf": konf_e, "teknik": teknik_e, "metode": metode_e, "theta": theta_e, "N": N_e},
             )
+        res["kunci"] = kunci_eval
         st.session_state["hasil_eval"] = res
 
     eval_data = st.session_state.get("hasil_eval")
+    if eval_data is not None and eval_data.get("kunci") != kunci_eval:
+        eval_data = None
     if eval_data is None and tampil_contoh:
         eval_data = muat_data_skenario_contoh(sk_idx, jenis)
 
@@ -1928,7 +1983,7 @@ def main():
     peran = render_sidebar()
     render_header()
 
-    if not (C.MODEL / "basis_gabungan.npz").exists():
+    if not C.ada_npz(C.MODEL / "basis_gabungan.npz"):
         st.error("Basis kasus belum dibangun. Jalankan notebook 02_ekstraksi_fitur_dan_template.ipynb terlebih dahulu.")
         st.stop()
 

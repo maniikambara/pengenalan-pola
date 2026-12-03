@@ -1,5 +1,2 @@
-numpy>=2.0
-pandas>=2.0
-streamlit>=1.50
-matplotlib>=3.8
-jupyter
+numpy>=2.0,<3
+streamlit>=1.50,<2

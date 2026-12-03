@@ -65,11 +65,13 @@ data/raw/
 # 6.200 berkas audio WAV terpilih (~757 MB, dapat dibuat ulang via notebook 01)
 data/audio/
 
-# Berkas model biner besar & skor retrieve (~542 MB, dapat dibuat ulang via notebook 02-03)
-data/model/*.npz
-data/model/retrieve/
+# Model yang dipakai aplikasi IKUT di repositori (untuk deploy Streamlit Community Cloud):
+# normalisasi.npz, templat_*.npz, basis_*.npz (di atas 90 MB dipecah menjadi .npz.001, .002, ...)
+# dan retrieve/*.npz. Yang tidak ikut: fitur mentah (~221 MB, dibuat ulang oleh notebook 02)
+data/model/fitur_mentah.npz
+data/model/*.part
 
-# Basis data SQLite & kasus hasil retain saat runtime
+# Basis data SQLite & kasus hasil retain saat runtime (dibuat otomatis oleh aplikasi)
 data/model/cbr.sqlite
 data/model/cbr.sqlite-*
 data/model/retain/

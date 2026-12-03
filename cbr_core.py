@@ -65,6 +65,61 @@ def log(*a):
     print(time.strftime("%H:%M:%S"), *a, flush=True)
 
 
+def jumlah_proses(maks=8):
+    """Jumlah proses paralel: satu lebih sedikit dari jumlah inti CPU, paling banyak `maks`.
+
+    Setiap proses retrieve memuat seluruh basis kasus (sekitar 300 MB), sehingga jumlahnya dibatasi.
+    """
+    return max(1, min(maks, (os.cpu_count() or 2) - 1))
+
+
+# Berkas model di atas 90 MB disimpan dalam beberapa bagian (basis_x.npz.001, .002, ...) agar muat
+# di GitHub (batas 100 MB per berkas) untuk deploy Streamlit Community Cloud. Isinya identik byte demi byte.
+BATAS_BAGIAN = 90 * 1024 * 1024
+
+
+def _bagian_npz(path):
+    path = Path(path)
+    return sorted(path.parent.glob(path.name + ".[0-9][0-9][0-9]"))
+
+
+def ada_npz(path):
+    """Apakah berkas .npz tersedia, utuh atau terpecah."""
+    return Path(path).exists() or bool(_bagian_npz(path))
+
+
+def simpan_npz(path, **larik):
+    """np.savez, lalu dipecah per 90 MB bila lebih besar. Bagian lama dan berkas utuh lama dihapus."""
+    path = Path(path)
+    buf = io.BytesIO()
+    np.savez(buf, **larik)
+    isi = buf.getvalue()
+    for lama in _bagian_npz(path):
+        lama.unlink()
+    if len(isi) <= BATAS_BAGIAN:
+        path.write_bytes(isi)
+        return [path]
+    if path.exists():
+        path.unlink()
+    hasil = []
+    for i in range(0, len(isi), BATAS_BAGIAN):
+        bagian = path.with_name(f"{path.name}.{i // BATAS_BAGIAN + 1:03d}")
+        bagian.write_bytes(isi[i:i + BATAS_BAGIAN])
+        hasil.append(bagian)
+    return hasil
+
+
+def muat_npz(path):
+    """np.load untuk berkas utuh atau berkas yang dipecah oleh simpan_npz."""
+    path = Path(path)
+    if path.exists():
+        return np.load(path)
+    bagian = _bagian_npz(path)
+    if not bagian:
+        raise FileNotFoundError(path)
+    return np.load(io.BytesIO(b"".join(b.read_bytes() for b in bagian)))
+
+
 # ---------------------------------------------------------------------------
 # 2. Preprocessing dan validasi audio (F1, subbab 3.1.4)
 # ---------------------------------------------------------------------------
@@ -110,7 +165,7 @@ def baca_wav(data: bytes, nama: str = "berkas.wav"):
         raise BerkasTidakValid("Berkas rusak: data audio terpotong atau kosong.")
     durasi = n / sr
     if abs(durasi - DURASI) > TOLERANSI + 1e-9:
-        raise BerkasTidakValid(f"Durasi {durasi:.2f} detik".replace(".", ",") + f" di luar rentang 3,5 sampai 4,5 detik.")
+        raise BerkasTidakValid(f"Durasi {durasi:.2f} detik".replace(".", ",") + " di luar rentang 3,5 sampai 4,5 detik.")
     return x, sr
 
 
@@ -354,11 +409,20 @@ def ekstrak_semua(nama, n_proses=None):
 
 
 def statistik_normalisasi(mfcc_, sc_):
-    """Rata-rata dan simpangan baku populasi per koefisien pada seluruh frame."""
+    """Rata-rata dan simpangan baku populasi per koefisien pada seluruh frame. Masukan: (S, C, T).
+
+    Penjumlahan float32 bergantung pada urutan memori. Agar hasilnya sama, baik fitur baru diekstrak
+    maupun dimuat dari fitur_mentah.npz, data selalu disusun seperti keluaran ekstraksi langsung:
+    MFCC berurutan per frame (mfcc() mengembalikan transpos, (S, T, C)) dan Spectral Contrast
+    berurutan per koefisien ((S, C, T)). Statistik ini identik dengan yang dipakai pada Bab IV.
+    """
     stat = {}
-    for nama, X in [("mfcc", mfcc_), ("sc", sc_)]:
-        rata = X.mean(axis=(0, 2))
-        sb = np.sqrt(((X - rata[None, :, None]) ** 2).mean(axis=(0, 2)))
+    for nama, X, per_frame in [("mfcc", mfcc_, True), ("sc", sc_, False)]:
+        Xs = np.ascontiguousarray(X.transpose(0, 2, 1) if per_frame else X)
+        sumbu = (0, 1) if per_frame else (0, 2)
+        bentuk = (1, 1, -1) if per_frame else (1, -1, 1)
+        rata = Xs.mean(axis=sumbu)
+        sb = np.sqrt(((Xs - rata.reshape(bentuk)) ** 2).mean(axis=sumbu))
         stat[nama] = (rata.astype(np.float32), sb.astype(np.float32))
     return stat
 
@@ -866,12 +930,12 @@ class Sistem:
         self.stat = {"mfcc": (z["mfcc_rata"], z["mfcc_sb"]), "sc": (z["sc_rata"], z["sc_sb"])}
         self.templat, self.basis, self.stat_vektor = {}, {}, {}
         for konf in KONFIGURASI:
-            if not (self.model / f"basis_{konf}.npz").exists():   # konfigurasi yang belum dibangun dilewati
+            if not ada_npz(self.model / f"basis_{konf}.npz"):   # konfigurasi yang belum dibangun dilewati
                 continue
             t = np.load(self.model / f"templat_{konf}.npz")
             self.templat[konf] = [{"barycenter": t["barycenter"][k], "posisi": [int(p) for p in t["posisi"][k]]}
                                   for k in range(len(KELAS))]
-            b = np.load(self.model / f"basis_{konf}.npz")
+            b = muat_npz(self.model / f"basis_{konf}.npz")
             self.basis[konf] = {"segmen": b["segmen"], "vektor": b["vektor"], "label": b["label"],
                                 "nama": b["nama"], "id": np.array([f"basis_{n}" for n in b["nama"]])}
             if "vektor_rata" in b.files:
@@ -1221,7 +1285,7 @@ def _tugas_templat(arg):
     return konf, k, tpl, seg, time.time() - t0
 
 
-def bangun_basis_kasus(n_proses=15):
+def bangun_basis_kasus(n_proses=None):
     """Ekstraksi fitur, normalisasi, 24 templat kelas (6 kelas x 4 konfigurasi), dan basis kasus."""
     MODEL.mkdir(parents=True, exist_ok=True)
     man = baca_manifest()
@@ -1234,6 +1298,12 @@ def bangun_basis_kasus(n_proses=15):
         mfcc_, sc_ = ekstrak_semua(nama)
         log(f"ekstraksi {len(nama)} berkas: {time.time() - t0:.1f} s")
         np.savez(fpath, mfcc=mfcc_, sc=sc_, nama=np.array(nama))
+    # Penjumlahan float32 (statistik, vektor ringkas) bergantung pada susunan memori. MFCC hasil
+    # ekstraksi langsung tersusun per frame (mfcc() mengembalikan transpos), sedangkan MFCC yang dimuat
+    # dari fitur_mentah.npz tersusun per koefisien. Susunannya disamakan dengan ekstraksi langsung agar
+    # basis kasus identik pada kedua jalur dan identik dengan yang dipakai pada Bab IV.
+    mfcc_ = np.ascontiguousarray(mfcc_.transpose(0, 2, 1)).transpose(0, 2, 1)
+    sc_ = np.ascontiguousarray(sc_)
     basis = np.array([m["peran"] in ("basis", "basis_validasi") for m in man])
     stat = statistik_normalisasi(mfcc_[basis], sc_[basis])
     np.savez(MODEL / "normalisasi.npz", mfcc_rata=stat["mfcc"][0], mfcc_sb=stat["mfcc"][1],
@@ -1250,7 +1320,7 @@ def bangun_basis_kasus(n_proses=15):
             tugas.append((konf, k, U[idx]))
     log("membangun", len(tugas), "templat kelas")
     hasil = {}
-    with ProcessPoolExecutor(min(len(tugas), n_proses)) as ex:
+    with ProcessPoolExecutor(min(len(tugas), n_proses or jumlah_proses(15))) as ex:
         for konf, k, tpl, seg, dt in ex.map(_tugas_templat, tugas):
             hasil[(konf, k)] = (tpl, seg)
             log(f"templat {konf}/{KELAS[k]}: posisi {tpl['posisi']}, {tpl['iterasi']} iterasi DBA, {dt:.0f} s")
@@ -1272,7 +1342,7 @@ def bangun_basis_kasus(n_proses=15):
             tambahan = {"vektor_rata": stat_v[0], "vektor_sb": stat_v[1]}
         else:
             vektor = np.stack([vektor_ringkas(U[i]) for i in idx_basis])
-        np.savez(MODEL / f"basis_{konf}.npz", segmen=segmen, vektor=vektor, label=label[idx_basis],
+        simpan_npz(MODEL / f"basis_{konf}.npz", segmen=segmen, vektor=vektor, label=label[idx_basis],
                  nama=np.array([nama[i] for i in idx_basis]),
                  sumber=np.array([man[i]["sumber"] for i in idx_basis]), **tambahan)
         tp = [hasil[(konf, k)][0] for k in range(len(KELAS))]
@@ -1297,7 +1367,7 @@ def isi_basisdata():
     with sqlite3.connect(db.path) as c:
         c.execute("DELETE FROM fitur_kasus"); c.execute("DELETE FROM templat_kelas")
         c.execute("DELETE FROM kasus_audio WHERE jenis_kasus='basis'")
-        b = np.load(MODEL / "basis_gabungan.npz")
+        b = muat_npz(MODEL / "basis_gabungan.npz")
         c.executemany("INSERT INTO kasus_audio VALUES (?,?,?,?,?,?,?)",
                       [(f"basis_{n}", f"{n}.wav", "basis", KELAS[int(l)], man[str(n)]["sumber"], "terkonfirmasi", waktu)
                        for n, l in zip(b["nama"], b["label"])])
@@ -1312,7 +1382,7 @@ def isi_basisdata():
                                                                        L, json.dumps([round(float(v), 4) for v in t["varians_segmen"][k]]),
                                                                        int(t["iterasi"][k])))
                 id_t[k] = cur.lastrowid
-            bk = np.load(MODEL / f"basis_{konf}.npz")
+            bk = muat_npz(MODEL / f"basis_{konf}.npz")
             dim = int(bk["segmen"].shape[-1])
             c.executemany("INSERT INTO fitur_kasus (id_kasus, konfigurasi, id_templat, dimensi, berkas_npz) VALUES (?,?,?,?,?)",
                           [(f"basis_{n}", konf, id_t[int(l)], dim, f"basis_{konf}.npz#{i}")
@@ -1343,7 +1413,7 @@ def _retrieve_satu(arg):
     return h["label"], h["s_dtw"].astype(np.float32), h["s_konv"].astype(np.float32), time.perf_counter() - t0
 
 
-def retrieve_massal(n_proses=14, ulang=False):
+def retrieve_massal(n_proses=None, ulang=False):
     """Skor retrieve (N = 96) untuk data validasi dan data uji pada keempat konfigurasi fitur.
 
     Skor disimpan agar seluruh skenario (teknik, metode revise, threshold, dan N bersarang)
@@ -1353,7 +1423,7 @@ def retrieve_massal(n_proses=14, ulang=False):
     man = baca_manifest()
     z = np.load(MODEL / "fitur_mentah.npz")
     mfcc_, sc_ = z["mfcc"], z["sc"]
-    nama_basis = list(np.load(MODEL / "basis_gabungan.npz")["nama"])
+    nama_basis = list(muat_npz(MODEL / "basis_gabungan.npz")["nama"])
     posisi_basis = {n: i for i, n in enumerate(nama_basis)}
     set_data = {
         "validasi": [i for i, m in enumerate(man) if m["peran"] in ("basis_validasi", "penolakan_validasi")],
@@ -1361,7 +1431,7 @@ def retrieve_massal(n_proses=14, ulang=False):
     }
     out = MODEL / "retrieve"; out.mkdir(exist_ok=True)
     rencana = [(j, k) for k in KONFIGURASI for j in ("validasi", "uji")]
-    with ProcessPoolExecutor(n_proses, initializer=_init_pekerja) as ex:
+    with ProcessPoolExecutor(n_proses or jumlah_proses(), initializer=_init_pekerja) as ex:
         for nama_set, konf in rencana:
             tujuan = out / f"{nama_set}_{konf}.npz"
             if tujuan.exists() and not ulang:
@@ -1853,7 +1923,7 @@ def grafik(tampilkan=False):
             [[s4[k]["akurasi"] for k in konf], [s4[k]["presisi_makro"] for k in konf], [s4[k]["recall_makro"] for k in konf]],
             ["Akurasi", "Presisi makro", "Recall makro"])
     _gaya_persen(matplotlib, ax, "Nilai", 1.0)
-    ax.set_title(f"Skenario 4 dan konfigurasi teroptimasi (data uji)", fontsize=11, color=_TEKS)
+    ax.set_title("Skenario 4 dan konfigurasi teroptimasi (data uji)", fontsize=11, color=_TEKS)
     simpan(fig, "grafik_skenario4.png")
 
     # Matriks konfusi 7 x 7 untuk gabungan (laporan) dan optimal

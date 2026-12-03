@@ -99,7 +99,7 @@
    "metode": "overall",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.6645833333333333,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -205,7 +205,7 @@
    "metode": "overall",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5791666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -311,7 +311,7 @@
    "metode": "overall",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.65,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -419,7 +419,7 @@
    "metode": "highest",
    "theta": 0.6,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.58125,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -525,7 +525,7 @@
    "metode": "highest",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.58125,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -631,7 +631,7 @@
    "metode": "highest",
    "theta": 0.8,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.58125,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -737,7 +737,7 @@
    "metode": "overall",
    "theta": 0.6,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.65,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -843,7 +843,7 @@
    "metode": "overall",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.65,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -949,7 +949,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.65,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -1057,7 +1057,7 @@
    "metode": "overall",
    "theta": 0.6,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5791666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -1163,7 +1163,7 @@
    "metode": "overall",
    "theta": 0.7,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5791666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -1269,7 +1269,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5791666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -1377,7 +1377,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 12,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.6020833333333333,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5223411917686462,
@@ -1483,7 +1483,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 24,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.60625,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5263647437095642,
@@ -1589,7 +1589,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 48,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5791666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5274648666381836,
@@ -1695,7 +1695,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 96,
-   "waktu_retrieve_rata": 1.7368553708625079,
+   "waktu_retrieve_rata": 0.8808837732755537,
    "akurasi_tanpa_threshold": 0.5770833333333333,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5296651124954224,
@@ -1809,7 +1809,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 24,
-   "waktu_retrieve_rata": 1.4626255344617396,
+   "waktu_retrieve_rata": 0.9039261834615676,
    "akurasi_tanpa_threshold": 0.5558333333333333,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5923343300819397,
@@ -1914,7 +1914,7 @@
     "metode": "overall",
     "theta": 0.8,
     "N": 24,
-    "waktu_retrieve_rata": 1.4398373079316586,
+    "waktu_retrieve_rata": 0.8893667301723702,
     "akurasi_tanpa_threshold": 0.5166666666666667,
     "sebaran_skor": {
      "dtw_maks_rata": 0.6020745635032654,
@@ -2021,7 +2021,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 24,
-   "waktu_retrieve_rata": 0.3193108503084155,
+   "waktu_retrieve_rata": 0.16771101400010455,
    "akurasi_tanpa_threshold": 0.48583333333333334,
    "sebaran_skor": {
     "dtw_maks_rata": 0.750563383102417,
@@ -2126,7 +2126,7 @@
     "metode": "overall",
     "theta": 0.8,
     "N": 24,
-    "waktu_retrieve_rata": 0.3115114618968901,
+    "waktu_retrieve_rata": 0.16829186189653259,
     "akurasi_tanpa_threshold": 0.4479166666666667,
     "sebaran_skor": {
      "dtw_maks_rata": 0.7498026490211487,
@@ -2233,7 +2233,7 @@
    "metode": "overall",
    "theta": 0.8,
    "N": 24,
-   "waktu_retrieve_rata": 1.766245895461918,
+   "waktu_retrieve_rata": 0.9728212933078836,
    "akurasi_tanpa_threshold": 0.6016666666666667,
    "sebaran_skor": {
     "dtw_maks_rata": 0.5225967168807983,
@@ -2338,7 +2338,7 @@
     "metode": "overall",
     "theta": 0.8,
     "N": 24,
-    "waktu_retrieve_rata": 1.7368553708625079,
+    "waktu_retrieve_rata": 0.8808837732755537,
     "akurasi_tanpa_threshold": 0.60625,
     "sebaran_skor": {
      "dtw_maks_rata": 0.5263647437095642,
@@ -2739,21 +2739,21 @@
    "metode": "rata",
    "theta": 0.85,
    "N": 48,
-   "waktu_retrieve_rata": 0.48007906637931935,
+   "waktu_retrieve_rata": 0.280323093103552,
    "akurasi_tanpa_threshold": 0.8229166666666666,
    "sebaran_skor": {
-    "dtw_maks_rata": 0.8619047403335571,
-    "konv_maks_rata": 0.9531600475311279
+    "dtw_maks_rata": 0.8618540167808533,
+    "konv_maks_rata": 0.9531590938568115
    }
   },
   "uji": {
    "akurasi": 0.735,
    "presisi": [
-    0.7083333333333334,
+    0.7157894736842105,
     0.7044025157232704,
     0.6818181818181818,
     0.8787878787878788,
-    0.8260869565217391,
+    0.8216216216216217,
     0.8355555555555556
    ],
    "recall": [
@@ -2764,12 +2764,12 @@
     0.76,
     0.94
    ],
-   "presisi_makro": 0.7724974036233266,
+   "presisi_makro": 0.7729958711984531,
    "recall_makro": 0.735,
    "recall_penolakan": 0.33,
-   "presisi_penolakan": 0.19879518072289157,
-   "tingkat_penolakan_keliru": 0.11083333333333334,
-   "jumlah_tidak_diketahui": 166,
+   "presisi_penolakan": 0.19760479041916168,
+   "tingkat_penolakan_keliru": 0.11166666666666666,
+   "jumlah_tidak_diketahui": 167,
    "akurasi_tujuh": 0.7038461538461539,
    "matriks": [
     [
@@ -2809,13 +2809,13 @@
      4
     ],
     [
-     5,
+     4,
      9,
      14,
      5,
      152,
      1,
-     14
+     15
     ],
     [
      2,
@@ -2827,11 +2827,11 @@
      5
     ],
     [
-     16,
+     15,
      12,
      9,
      8,
-     6,
+     7,
      16,
      33
     ]
@@ -2845,11 +2845,11 @@
    "metode": "rata",
    "theta": 0.85,
    "N": 48,
-   "waktu_retrieve_rata": 0.4638408575384682,
+   "waktu_retrieve_rata": 0.3053863475384927,
    "akurasi_tanpa_threshold": 0.8025,
    "sebaran_skor": {
-    "dtw_maks_rata": 0.8610901832580566,
-    "konv_maks_rata": 0.9525167942047119
+    "dtw_maks_rata": 0.8610394597053528,
+    "konv_maks_rata": 0.9525151252746582
    }
   }
  }

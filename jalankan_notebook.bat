@@ -1,6 +1,6 @@
 @echo off
 cd /d "%~dp0"
-if exist .venv\terpasang.txt goto jalankan
+if exist .venv\terpasang_notebook.txt goto jalankan
 
 echo Membuat lingkungan Python dan memasang paket (hanya pada pemakaian pertama)...
 if exist .venv\Scripts\python.exe goto pasang
@@ -10,9 +10,9 @@ python -m venv .venv
 if errorlevel 1 goto gagal
 
 :pasang
-.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pip install -r requirements-notebook.txt
 if errorlevel 1 goto gagal
-echo terpasang> .venv\terpasang.txt
+echo terpasang> .venv\terpasang_notebook.txt
 
 :jalankan
 .venv\Scripts\python.exe -m jupyter notebook
