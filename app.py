@@ -52,12 +52,12 @@ WARNA_KELAS = {
 
 BERKAS_CONTOH_KANDIDAT = [
     "guitar_acoustic_001-032-050.wav",
-    "mallet_acoustic_001-030-025.wav",
+    "mallet_acoustic_029-082-025.wav",
     "flute_acoustic_000-062-050.wav",
     "keyboard_acoustic_000-044-075.wav",
     "bass_acoustic_000-024-050.wav",
     "reed_acoustic_000-055-100.wav",
-    "brass_acoustic_000-050-127.wav",
+    "brass_acoustic_024-063-025.wav",
 ]
 
 SKENARIO_OPSI = [

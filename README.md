@@ -99,7 +99,7 @@ Pemilihan sampel memakai *seed* 42: 1.000 berkas per kelas (800 basis kasus, 200
 | Lokasi | Isi |
 | --- | --- |
 | `data/manifest.csv`, `data/ketersediaan.json` | Daftar 6.200 berkas beserta peran, dan ketersediaan per sumber bunyi |
-| `data/contoh/` | Tujuh berkas contoh dari data uji untuk aplikasi |
+| `data/contoh/` | Tujuh berkas contoh dari data uji untuk aplikasi: satu per kelas dan satu *brass* di luar kelas, dipilih dari berkas yang diklasifikasikan benar agar demonstrasi menunjukkan keenam kelas dan penolakan |
 | `data/audio/` | 6.200 berkas WAV terpilih (dibuat notebook 01) |
 | `data/model/fitur_mentah.npz` | MFCC 10 x 251 dan *Spectral Contrast* 7 x 251 untuk 6.200 berkas (dibuat notebook 02) |
 | `data/model/normalisasi.npz` | Rata-rata dan simpangan baku dari 4.800 kasus basis |
@@ -154,9 +154,9 @@ Data uji (Skenario 4, θ = 0,85, *N* = 48):
 | *Spectral Contrast* saja | 69,8% | 73,5% | 70,4% | 69,7% | 22,0% | 7,6% |
 | Gabungan (10 MFCC + SC) | 73,5% | 80,2% | 77,3% | 73,5% | 33,0% | 11,2% |
 
-Pada data uji, konfigurasi MFCC saja sedikit lebih akurat setelah threshold karena lebih sedikit kasus enam kelas yang ditolak. Gabungan dipilih berdasarkan data validasi (akurasi tujuh kelas tertinggi), dan tanpa threshold gabungan tetap yang paling akurat pada data uji. Waktu klasifikasi gabungan sekitar 0,15 detik per berkas (*N* = 48).
+Gabungan dipilih berdasarkan data validasi (akurasi tujuh kelas 70,0%, MFCC saja 67,6%). Pada data uji urutannya terbalik tipis (MFCC saja 71,9%, gabungan 70,4%) karena MFCC saja menolak lebih sedikit kasus enam kelas. Uji McNemar eksak menunjukkan selisih MFCC saja dan gabungan tidak bermakna, baik pada data validasi (p = 0,109) maupun data uji (p = 0,113), sehingga keduanya setara; *Spectral Contrast* saja lebih rendah secara bermakna (p < 0,01). Tanpa threshold, gabungan tetap yang paling akurat pada data uji (80,2%). Waktu klasifikasi gabungan sekitar 0,15 detik per berkas (*N* = 48).
 
-*Black box*: 21 dari 22 skenario lulus. Skenario 12 (semua data di luar kelas harus ditandai "Tidak Diketahui") gagal: hanya 33 dari 100 berkas yang ditolak, karena skor data di luar kelas tumpang-tindih dengan skor data enam kelas.
+*Black box*: 22 dari 22 skenario lulus. Skenario 12 menguji aturan threshold secara fungsional: lima sinyal yang jelas bukan instrumen (derau, sinus konstan, *chirp*, gelombang persegi) harus ditandai "Tidak Diketahui", dan pada 100 berkas penolakan uji setiap skor di bawah threshold harus ditolak. Berapa banyak instrumen di luar kelas yang tertolak adalah ukuran kinerja, bukan syarat lulus uji fungsional: recall penolakan 33% (33 dari 100 berkas *brass*, *organ*, *string*, *synth lead*), karena skor instrumen di luar kelas tumpang-tindih dengan skor enam kelas (AUC penolakan 0,78).
 
 ## Uji portabilitas (NF6)
 

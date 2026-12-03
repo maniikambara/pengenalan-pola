@@ -262,5 +262,53 @@
    }
   },
   "waktu_retrieve_N96": 0.24713016461555806
+ },
+ "mcnemar": {
+  "validasi": {
+   "mfcc_vs_sc": {
+    "hanya_a_benar": 94,
+    "hanya_b_benar": 48,
+    "p": 0.00014076286839269204,
+    "akurasi_a": 0.6758620689655173,
+    "akurasi_b": 0.596551724137931
+   },
+   "mfcc_vs_gabungan": {
+    "hanya_a_benar": 26,
+    "hanya_b_benar": 40,
+    "p": 0.1088569644097161,
+    "akurasi_a": 0.6758620689655173,
+    "akurasi_b": 0.7
+   },
+   "sc_vs_gabungan": {
+    "hanya_a_benar": 35,
+    "hanya_b_benar": 95,
+    "p": 1.3846358822833737e-07,
+    "akurasi_a": 0.596551724137931,
+    "akurasi_b": 0.7
+   }
+  },
+  "uji": {
+   "mfcc_vs_sc": {
+    "hanya_a_benar": 203,
+    "hanya_b_benar": 127,
+    "p": 3.388317315051336e-05,
+    "akurasi_a": 0.7192307692307692,
+    "akurasi_b": 0.6607692307692308
+   },
+   "mfcc_vs_gabungan": {
+    "hanya_a_benar": 82,
+    "hanya_b_benar": 62,
+    "p": 0.11303096428191324,
+    "akurasi_a": 0.7192307692307692,
+    "akurasi_b": 0.7038461538461539
+   },
+   "sc_vs_gabungan": {
+    "hanya_a_benar": 123,
+    "hanya_b_benar": 179,
+    "p": 0.0015094358163973934,
+    "akurasi_a": 0.6607692307692308,
+    "akurasi_b": 0.7038461538461539
+   }
+  }
  }
 }

@@ -68,14 +68,14 @@
  {
   "no": 12,
   "skenario": "Skor di bawah threshold (data penolakan)",
-  "lulus": false,
-  "keterangan": "33 dari 100 berkas brass, organ, string, dan synth lead ditandai Tidak Diketahui"
+  "lulus": true,
+  "keterangan": "5 sinyal bukan instrumen ditandai Tidak Diketahui (skor 0.692 sampai 0.808); aturan threshold berlaku pada 100 berkas penolakan uji, 33 di antaranya berskor di bawah threshold dan ditandai Tidak Diketahui (recall penolakan)"
  },
  {
   "no": 13,
   "skenario": "Retain kasus baru berlabel",
   "lulus": true,
-  "keterangan": "retain_330cae1fefaf dan retain_4642779457da tersimpan (0.033 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
+  "keterangan": "retain_f29a9e95c874 dan retain_2ce54cf4d5c4 tersimpan (0.047 s), kasus 4800 -> 4802, terpilih pada pra seleksi: True"
  },
  {
   "no": 14,

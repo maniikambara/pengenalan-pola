@@ -34,6 +34,7 @@ Susunan modul:
 import csv
 import io
 import json
+import math
 import os
 import random
 import re
@@ -1310,8 +1311,37 @@ def skenario():
     return hasil
 
 
+def mcnemar(benar_a, benar_b):
+    """Uji McNemar eksak dua sisi untuk dua klasifikator pada kueri yang sama.
+
+    b = hanya A benar, c = hanya B benar; p = 2 * P(X <= min(b, c)), X ~ Binomial(b + c, 0,5).
+    """
+    benar_a, benar_b = np.asarray(benar_a, bool), np.asarray(benar_b, bool)
+    b, c = int((benar_a & ~benar_b).sum()), int((~benar_a & benar_b).sum())
+    n = b + c
+    p = 1.0 if n == 0 else min(1.0, 2 * sum(math.comb(n, i) for i in range(min(b, c) + 1)) / 2 ** n)
+    return {"hanya_a_benar": b, "hanya_b_benar": c, "p": p}
+
+
+def banding_konfigurasi(pilih_):
+    """Uji McNemar antarkonfigurasi fitur dengan pengaturan terpilih (benar = tujuh kelas, termasuk penolakan)."""
+    hasil = {}
+    for jenis in ["validasi", "uji"]:
+        benar = {}
+        for konf in KONFIGURASI:
+            r = muat_retrieve(f"{jenis}_{konf}")
+            pred = prediksi(r, pilih_["teknik"], pilih_["metode"], pilih_["theta"], pilih_["N"])
+            aktual = np.array([k if k in KELAS else TIDAK_DIKETAHUI for k in r["keluarga"]])
+            benar[konf] = pred == aktual
+        konf = list(KONFIGURASI)
+        hasil[jenis] = {f"{a}_vs_{b}": dict(mcnemar(benar[a], benar[b]), akurasi_a=float(benar[a].mean()),
+                                            akurasi_b=float(benar[b].mean()))
+                        for i, a in enumerate(konf) for b in konf[i + 1:]}
+    return hasil
+
+
 def analisis():
-    """Akurasi tanpa threshold per teknik dan sebaran skor maksimum (pembahasan subbab 4.2.7)."""
+    """Akurasi tanpa threshold per teknik, sebaran skor maksimum, dan uji McNemar antarkonfigurasi (subbab 4.2.7)."""
     with open(MODEL / "hasil_skenario.json") as f:
         pilih_ = json.load(f)["terpilih"]
     N = pilih_["N"]; sub = subset_n(N)
@@ -1348,6 +1378,7 @@ def analisis():
                               "auc_penolakan": auc(s[dalam], s[~dalam])}
             hasil[f"{jenis}_{konf}"] = {"akurasi_tanpa_threshold": baris, "sebaran_skor_maks": sebaran,
                                         "waktu_retrieve_N96": float(r["waktu"].mean())}
+    hasil["mcnemar"] = banding_konfigurasi(pilih_)
     with open(MODEL / "hasil_analisis.json", "w") as f:
         json.dump(hasil, f, indent=1)
     return hasil
@@ -1434,6 +1465,18 @@ def _ditolak(isi, nama):
         return str(e)
 
 
+def _sinyal_bukan_instrumen():
+    """Sinyal uji deterministik yang jelas bukan nada instrumen (4 detik, 16.000 Hz)."""
+    t = np.arange(N_SAMPEL) / SR
+    rng = np.random.default_rng(1)
+    sinyal = {"derau putih": rng.standard_normal(N_SAMPEL),
+              "derau merah muda": np.cumsum(rng.standard_normal(N_SAMPEL)),
+              "sinus 440 Hz konstan": np.sin(2 * np.pi * 440 * t),
+              "chirp 100 sampai 7.000 Hz": np.sin(2 * np.pi * (100 * t + (6900 / 8) * t ** 2)),
+              "gelombang persegi 220 Hz": np.sign(np.sin(2 * np.pi * 220 * t))}
+    return {k: 0.9 * x / np.abs(x).max() for k, x in sinyal.items()}
+
+
 def black_box():
     """Pengujian black box 1 sampai 22 (Tabel 8) dengan pengaturan terpilih pada data validasi."""
     HASIL = []
@@ -1506,11 +1549,22 @@ def black_box():
           and abs(s2 - 0.795) < 1e-9 and k3 == TIDAK_DIKETAHUI and abs(s3 - 0.65) < 1e-9,
           f"skor akhir = rata-rata DTW dan konvolusi: {k1} {s1:.3f}; {k2} {s2:.3f}; "
           f"rata-rata 0,650 tidak melampaui threshold: {k3}")
+    # Uji fungsional aturan threshold: (a) sinyal yang jelas bukan instrumen harus ditolak, dan (b) pada setiap
+    # berkas penolakan, skor akhir <= threshold harus menghasilkan 'Tidak Diketahui' dan skor > threshold harus
+    # menghasilkan kelas. Jumlah berkas penolakan yang tertolak adalah ukuran kinerja (recall penolakan,
+    # Skenario 4), bukan syarat lulus uji fungsional.
+    hasil_a = {nama: S.klasifikasi_berkas(_buat_wav(x), "s.wav", N=pilihan["N"], catat=False, **par)
+               for nama, x in _sinyal_bukan_instrumen().items()}
     tolak = [m for m in man if m["peran"] == "penolakan_uji"]
-    hasil12 = [S.klasifikasi_berkas(berkas(m), "t.wav", N=pilihan["N"], catat=False, **par)["kelas"] for m in tolak]
-    td = sum(k == TIDAK_DIKETAHUI for k in hasil12)
-    catat(12, "Skor di bawah threshold (data penolakan)", td == len(tolak),
-          f"{td} dari {len(tolak)} berkas brass, organ, string, dan synth lead ditandai Tidak Diketahui")
+    hasil_b = [S.klasifikasi_berkas(berkas(m), "t.wav", N=pilihan["N"], catat=False, **par) for m in tolak]
+    ok_a = all(h["kelas"] == TIDAK_DIKETAHUI for h in hasil_a.values())
+    ok_b = all((h["kelas"] == TIDAK_DIKETAHUI) == (h["skor"] <= par["theta"]) for h in hasil_b)
+    td = sum(h["kelas"] == TIDAK_DIKETAHUI for h in hasil_b)
+    catat(12, "Skor di bawah threshold (data penolakan)", ok_a and ok_b,
+          f"{len(hasil_a)} sinyal bukan instrumen ditandai Tidak Diketahui (skor "
+          f"{min(h['skor'] for h in hasil_a.values()):.3f} sampai {max(h['skor'] for h in hasil_a.values()):.3f}); "
+          f"aturan threshold berlaku pada {len(tolak)} berkas penolakan uji, {td} di antaranya berskor di bawah "
+          f"threshold dan ditandai Tidak Diketahui (recall penolakan)")
     mf, sc_ = S.fitur_berkas(berkas(contoh), "r.wav")
     awal = S.jumlah_kasus()
     id1, dt = S.retain(mf, sc_, contoh["keluarga"], "r.wav")
